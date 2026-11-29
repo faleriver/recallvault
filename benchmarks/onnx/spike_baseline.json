@@ -67,5 +67,36 @@
     "siglip2_zh_query_to_sky_img": 0.1048,
     "siglip2_zh_query_to_error_img": 0.0291,
     "siglip2_calibration_note": "SigLIP 2 sigmoid contrastive embeddings naturally produce lower absolute cosine values (~0.10-0.17 for strong matches). Do NOT apply high absolute cosine cutoffs in Go search; rely on RRF rank fusion."
+  },
+  "tuned_production_tradeoff": {
+    "tuning": [
+      "RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)",
+      "ORT enable_cpu_mem_arena=False, enable_mem_pattern=False, enable_mem_reuse=True",
+      "ORT session.disable_prepacking=1 + libc.malloc_trim(0)",
+      "Native C++ sentencepiece (.model, 9.3 MB disk, 83.7 MB RAM) replacing HF tokenizers JSON (50 MB disk, 559 MB peak RAM)",
+      "Split dynamic micro-batching: TEXT_MAX_BATCH=16, VISION_MAX_BATCH=4",
+      "Fast os._exit(0) in spawn worker on idle unload (<5ms OS page reclaim)"
+    ],
+    "stress_8x_2560x1440_peak_rss_mb": {
+      "before_tuning": 1572.4,
+      "after_tuning_pytest_parent_plus_worker": 1099.1,
+      "after_tuning_estimated_standalone_mb": 945.0,
+      "post_unload_reclaimed_mb": 913.1
+    },
+    "warm_latency_ms_after_tuning": {
+      "ocr_1280x720_ms": 338.1,
+      "e5_query_ms": 4.8,
+      "siglip2_query_ms": 37.8,
+      "combined_encode_query_ms": 42.6,
+      "siglip2_vision_per_img_ms": 199.7
+    },
+    "docker_image": {
+      "compressed_pull_bytes": 208074668,
+      "compressed_pull_mib": 198.4,
+      "unpacked_rootfs_mb": 574,
+      "containerd_total_mb": 800,
+      "has_torch": false,
+      "baked_model_weights": false
+    }
   }
 }

@@ -55,10 +55,41 @@ Implemented full stateless async gRPC inference pool in `services/py-intel/`:
 
 ---
 
-## Next Up — Step 1b (`services/go-core`)
-- Embedded SQL migration runner (`000001_init.sql`) + PostgreSQL `pgxpool` storage repo + local blob store abstraction.
-- Auth & Security: Argon2id first-run setup & login, `rv_pat_` SHA-256 PAT tokens, 30s HMAC short tickets, `DEMO_MODE=true` support, SSRF-protected outbound HTTP dialer, HTML sanitizer.
-- Ingestion pipeline: SHA-256 instant dedup (`/direct/v1/ingest/check-hash`), pure-Go JPEG thumbnailer (`x/image/webp` decode + `x/image/draw` resize + `sync.Pool` RGBA buffer reuse), `singleflight` URL fetcher, Netscape `bookmarks.html` importer.
-- Dual-priority Valkey Streams (`stream:ingest:realtime` & `stream:ingest:bulk`) + DLQ + Lua rate limiting + adaptive backpressure via `GetWorkerTelemetry` + gRPC `AnalyzeBatch` worker.
-- Hybrid RRF Search (Go CJK+EN bilingual FTS tokenizer + `text_vec` HNSW + `image_vec` HNSW) + SSE real-time progress fan-out hub with slow-client eviction + `--mode=all | gateway | worker`.
-- End-to-end integration test against live Postgres + Valkey + `py-intel` gRPC!
+### Step 1b — `services/go-core` Complete Pure-Go Data Plane, Hybrid Search & Real E2E Loop
+Implemented full `CGO_ENABLED=0` dual-mode (`--mode=all | gateway | worker`) Go engine in `services/go-core/`:
+- **Storage & Migrations** (`internal/storage/`):
+  - `db.go`: `pgxpool` with `pgvector-go` registration and Postgres advisory-locked embedded SQL migrations (`migrations/000001_init.sql`).
+  - `blob.go`: True streaming upload (`http.MaxBytesReader` 25 MiB + `MultipartReader` + `io.TeeReader` SHA-256, zero `io.ReadAll`), magic byte validation, content-addressed `ab/cd/<sha256>` sharding with strict path-traversal rejection.
+  - `repo.go`: Full transactional persistence for `users`, `api_tokens`, `items`, `item_contents`, `item_embeddings`, `ingest_jobs`, `auto_clusters`, `collections`, including `DEMO_MODE` protection against deleting seeded demo items (`source_channel='demo'`).
+- **Auth & Security** (`internal/auth/`, `internal/api/`):
+  - Argon2id PHC password hashing & constant-time verification (`password.go`), revocable `rv_pat_` SHA-256 PATs (`pat.go`), 30-second HMAC short tickets (`ticket.go`), constant-time `X-Internal-Secret` check on `POST /internal/v1/tickets`, and `DEMO_MODE=true` guardrails (forbids `/api/v1/auth/setup` and demo seed deletion).
+- **Ingestion Pipelines** (`internal/ingest/`):
+  - `tokenizer.go`: Pure-Go bilingual FTS tokenizer (CJK overlapping bigrams + preserved English/code identifiers + snake/kebab/camelCase sub-tokens + safe `tsquery` builder), used identically for indexing and querying.
+  - `thumbnail.go`: Pure-Go `CGO_ENABLED=0` 480px JPEG thumbnail pool (`golang.org/x/image/webp` decode + `x/image/draw` resize + `sync.Pool` RGBA/bytes buffers + bounded semaphore) + 1600px analysis JPEG helper for gRPC.
+  - `ssrf.go` & `fetcher.go`: Dual-layer SSRF blocking in custom `DialContext` (post-DNS IP check eliminating DNS rebinding) and `CheckRedirect`, blocking loopback, RFC1918, `169.254.169.254` metadata, CGNAT, and IPv6 ULA/mapped addresses; `singleflight` URL coalescing + 10 MiB `io.LimitReader` + `bluemonday` HTML sanitization + Netscape `bookmarks.html` parser.
+- **Valkey Streams & Realtime SSE** (`internal/queue/`, `internal/realtime/`):
+  - `ratelimit.go`: Atomic Redis/Valkey Lua sliding-window rate limiter.
+  - `streams.go`: Dual-priority `stream:ingest:realtime` & `stream:ingest:bulk`, periodic `XAUTOCLAIM` recovery of crashed workers' orphaned PEL messages, `stream:ingest:dlq` after 3 failed attempts, adaptive bulk backpressure via `GetWorkerTelemetry`, and graceful shutdown drain.
+  - `sse.go`: Per-user SSE hub with slow-client eviction and Valkey Pub/Sub bridge for cluster split mode.
+- **Hybrid RRF Search** (`internal/search/`):
+  - Parallel 3-way recall (`errgroup`): FTS + `text_vec` (384-dim) + `image_vec` (768-dim).
+  - Each vector goroutine opens its **own short read-only `pgx.Tx`** executing `SET LOCAL hnsw.iterative_scan = 'relaxed_order'`; zero high cosine cutoff on `image_vec`; unified via `FuseRRF(k=60)`.
+  - Interactive `EncodeQuery` deadline (`380ms`): degrades immediately to `search_mode: "fts_degraded"` while spawning ONE detached background warmup goroutine so cold model loading completes without cancellation starvation.
+
+#### Verified Step 1b Gates & Live Full-Stack E2E Results
+- **Pure Static Binaries (`CGO_ENABLED=0 -ldflags="-s -w"`)**: `bin/server` (**28 MB**), `bin/recall-agent` (**2.6 MB**), `file` confirmed `statically linked`.
+- **Lint & Race Suite**: `golangci-lint v2` **0 issues**; `CGO_ENABLED=0 go test ./...` PASS; `CGO_ENABLED=1 go test -race -v ./...` PASS across all packages (SSRF, Lua rate limiter, `XAUTOCLAIM`, `singleflight`, SSE slow-client eviction, RRF fusion, FTS cold-degradation + detached warmup, `X-Internal-Secret`, `DEMO_MODE` seed protection).
+- **Live End-to-End Integration Test (`TestFullStackE2EWithRealPyIntel` against Postgres 16 `pgvector 0.8.7` + Valkey 8 + real `py-intel` gRPC)**:
+  - Streamed 960×420 PNG screenshot → pure-Go 480px JPEG thumbnail served with `X-Content-Type-Options: nosniff`.
+  - Real `py-intel` OCR extracted exact error text (`ERROR ECONNREFUSED 5432 / PostgreSQL / connection timeout`) + 384d E5 + 768d SigLIP 2 committed to Postgres → real SSE `item.ready` received over Valkey Pub/Sub.
+  - Bilingual hybrid search hit #1 across all 4 signals (`[fts text_semantic visual_semantic ocr]`, `mode=hybrid`):
+    - Chinese query `"数据库连接超时"` → `mode=hybrid`, `score=0.05082`, `latency=522ms` (first cold SigLIP 2 text load)
+    - English query `"ECONNREFUSED"` → `mode=hybrid`, `score=0.05082`, **`latency=66ms`** (warm end-to-end!)
+
+---
+
+## Next Up — Step 2
+1. **`cmd/recall-agent`**: Cross-platform pure-Go (`CGO_ENABLED=0`) `fsnotify` local screenshot directory watcher daemon (`rv_pat_` auth, SHA-256 pre-check, exponential retry, <10 MB binary).
+2. **`apps/web` (Next.js App Router + TypeScript + React)**: First-Run Setup Wizard / `DEMO_MODE` sandbox, HttpOnly session BFF + 30s short-ticket minting, 60fps virtualized masonry grid, `Cmd+K` hybrid search palette with hit-source badges (`FTS`/`OCR`/`Text`/`Visual`), Web Worker SHA-256 drag-and-drop & `Ctrl+V`, `bookmarks.html` importer, RSC sanitized reader + Shiki, `next/og` public collection share cards.
+3. **`apps/extension` (Manifest V3)**: `Alt+S` rendered DOM capture behind login walls.
+

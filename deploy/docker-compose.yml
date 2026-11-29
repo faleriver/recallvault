@@ -23,6 +23,7 @@ services:
       - GO_INTERNAL_URL=http://go-core:8081
       - SESSION_SECRET=${SESSION_SECRET:-dev-session-secret-change-me-32bytes}
       - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - INTERNAL_SECRET=${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}
       - DEMO_MODE=${DEMO_MODE:-false}
     depends_on:
       - go-core
@@ -43,6 +44,7 @@ services:
       - PYTHON_GRPC_ADDR=py-intel:50051
       - STORAGE_DIR=/data/blobs
       - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - INTERNAL_SECRET=${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}
       - DEMO_MODE=${DEMO_MODE:-false}
     volumes:
       - recall_blobs:/data/blobs
