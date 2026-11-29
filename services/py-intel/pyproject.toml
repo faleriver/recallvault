@@ -1,0 +1,44 @@
+[project]
+name = "recallvault-py-intel"
+version = "0.1.0"
+description = "RecallVault local stateless ONNX Runtime multimodal intelligence service"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "grpcio>=1.68.0",
+    "protobuf>=5.29.0",
+    "onnxruntime>=1.20.0",
+    "huggingface-hub>=0.27.0",
+    "tokenizers>=0.20.0",
+    "pillow>=11.0.0",
+    "numpy>=1.26.0,<3.0.0",
+    "scikit-learn>=1.5.0",
+    "psutil>=6.1.0",
+    "rapidocr-onnxruntime>=1.4.0",
+    "opencv-python-headless>=4.10.0",
+]
+
+[dependency-groups]
+dev = [
+    "grpcio-tools>=1.68.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8.0",
+]
+
+[tool.uv]
+# rapidocr-onnxruntime declares opencv-python, which bloats slim containers and requires libGL.
+# Exclude it in favor of opencv-python-headless (identical cv2 module, ~75 MiB smaller).
+exclude-dependencies = ["opencv-python"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = ["app/gen"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"

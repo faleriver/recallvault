@@ -1,0 +1,36 @@
+# Local host-dev dependencies only (PostgreSQL 16 + pgvector & Valkey 8 exposed on localhost)
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: recallvault-dev-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=recall
+      - POSTGRES_PASSWORD=recall_dev_pass
+      - POSTGRES_DB=recall
+    volumes:
+      - dev_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recall -d recall"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: valkey/valkey:8-alpine
+    container_name: recallvault-dev-redis
+    ports:
+      - "6379:6379"
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - dev_redis_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  dev_pg_data:
+  dev_redis_data:

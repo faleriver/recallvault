@@ -1,0 +1,682 @@
+openapi: 3.1.0
+info:
+  title: RecallVault Data Plane & Control Plane API
+  version: 1.0.0
+  description: |
+    REST & SSE contract between Next.js BFF/Frontend, Browser Extension, recall-agent,
+    and Go Core (`services/go-core`).
+
+    Traffic split via Caddy:
+    - `/direct/*` routes directly to `go-core:8081` (large file uploads, binary thumbnails, SSE streams)
+    - `/api/*` routes through Next.js BFF (HttpOnly cookie auth, 30s HMAC short tickets, RSC helpers)
+servers:
+  - url: http://localhost:8080
+    description: Local Caddy single-port edge
+tags:
+  - name: System
+  - name: Auth
+  - name: Tokens
+  - name: Ingest
+  - name: Items
+  - name: Search
+  - name: Clusters
+  - name: Collections
+  - name: Realtime
+
+components:
+  securitySchemes:
+    BearerPAT:
+      type: http
+      scheme: bearer
+      description: Personal Access Token (`rv_pat_...`) for recall-agent and browser extension.
+    ShortTicket:
+      type: apiKey
+      in: header
+      name: X-Recall-Ticket
+      description: 30-second HMAC-signed short ticket issued by Next.js BFF for direct uploads/SSE.
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: rv_session
+      description: HttpOnly encrypted/signed session cookie verified by Next.js BFF.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+    SetupStatus:
+      type: object
+      required: [initialized, demo_mode]
+      properties:
+        initialized:
+          type: boolean
+        demo_mode:
+          type: boolean
+        demo_loaded:
+          type: boolean
+
+    UserSummary:
+      type: object
+      required: [id, username, role, is_demo]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          type: string
+          enum: [admin, demo]
+        is_demo:
+          type: boolean
+
+    TicketResponse:
+      type: object
+      required: [ticket, expires_at]
+      properties:
+        ticket:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+
+    APITokenSummary:
+      type: object
+      required: [id, name, token_prefix, scopes, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        token_prefix:
+          type: string
+          example: rv_pat_8f3a
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read, ingest:write]
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    CreateTokenResponse:
+      allOf:
+        - $ref: '#/components/schemas/APITokenSummary'
+        - type: object
+          required: [plaintext_token]
+          properties:
+            plaintext_token:
+              type: string
+              description: Returned ONCE upon creation. Only SHA-256 hash is stored in DB.
+
+    ItemSummary:
+      type: object
+      required:
+        - id
+        - kind
+        - source_channel
+        - title
+        - content_hash
+        - size_bytes
+        - ingest_status
+        - link_status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [screenshot, webpage, bookmark, pdf, note]
+        source_channel:
+          type: string
+          enum: [extension, agent, web_drop, bookmark_import, bot, demo]
+        title:
+          type: string
+        original_url:
+          type: string
+          nullable: true
+        content_hash:
+          type: string
+        thumb_url:
+          type: string
+          nullable: true
+        width:
+          type: integer
+          nullable: true
+        height:
+          type: integer
+          nullable: true
+        blurhash:
+          type: string
+          nullable: true
+        size_bytes:
+          type: integer
+          format: int64
+        ingest_status:
+          type: string
+          enum: [pending, processing, ready, failed]
+        link_status:
+          type: string
+          enum: [alive, dead_404, unreachable, n/a]
+        summary_snippet:
+          type: string
+        ocr_text_preview:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    ItemDetail:
+      allOf:
+        - $ref: '#/components/schemas/ItemSummary'
+        - type: object
+          properties:
+            clean_markdown:
+              type: string
+            ocr_text:
+              type: string
+            storage_url:
+              type: string
+              nullable: true
+            last_checked_at:
+              type: string
+              format: date-time
+              nullable: true
+
+    SearchHit:
+      type: object
+      required: [item, score, matched_sources]
+      properties:
+        item:
+          $ref: '#/components/schemas/ItemSummary'
+        score:
+          type: number
+          format: double
+        matched_sources:
+          type: array
+          items:
+            type: string
+            enum: [fts, ocr, text_semantic, visual_semantic]
+        highlight_snippet:
+          type: string
+
+    SearchResponse:
+      type: object
+      required: [query, degraded_fts_only, latency_ms, hits]
+      properties:
+        query:
+          type: string
+        degraded_fts_only:
+          type: boolean
+          description: True when py-intel was warming up or timed out and Go fell back to FTS.
+        latency_ms:
+          type: integer
+        hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchHit'
+
+    AutoCluster:
+      type: object
+      required: [id, label, item_count, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        item_count:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+
+    Collection:
+      type: object
+      required: [id, title, is_public, item_count, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        share_slug:
+          type: string
+          nullable: true
+        is_public:
+          type: boolean
+        item_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+paths:
+  /direct/v1/health:
+    get:
+      tags: [System]
+      summary: Go Core health & telemetry summary
+      responses:
+        '200':
+          description: Healthy
+
+  /api/v1/auth/status:
+    get:
+      tags: [Auth]
+      summary: Check first-run setup status and DEMO_MODE flag
+      responses:
+        '200':
+          description: Setup status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupStatus'
+
+  /api/v1/auth/setup:
+    post:
+      tags: [Auth]
+      summary: First-run single local admin creation (Argon2id)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  minLength: 3
+                password:
+                  type: string
+                  minLength: 8
+                load_demo_data:
+                  type: boolean
+                  default: false
+      responses:
+        '201':
+          description: Admin account created and session cookie issued
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with local admin credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Logged in
+
+  /api/v1/tickets/upload:
+    post:
+      tags: [Auth]
+      security:
+        - SessionCookie: []
+      summary: Mint 30-second HMAC short ticket for direct upload / SSE to go-core
+      responses:
+        '200':
+          description: Short ticket minted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+
+  /api/v1/tokens:
+    get:
+      tags: [Tokens]
+      security:
+        - SessionCookie: []
+      summary: List personal access tokens (PAT)
+      responses:
+        '200':
+          description: Token list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/APITokenSummary'
+    post:
+      tags: [Tokens]
+      security:
+        - SessionCookie: []
+      summary: Create a revocable rv_pat_ personal access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name:
+                  type: string
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [read, ingest:write]
+      responses:
+        '201':
+          description: Created token (plaintext shown once)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateTokenResponse'
+
+  /api/v1/tokens/{id}:
+    delete:
+      tags: [Tokens]
+      security:
+        - SessionCookie: []
+      summary: Revoke a PAT immediately
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Revoked
+
+  /direct/v1/ingest/check-hash:
+    post:
+      tags: [Ingest]
+      security:
+        - ShortTicket: []
+        - BearerPAT: []
+      summary: SHA-256 instant deduplication pre-check before uploading bytes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content_hashes]
+              properties:
+                content_hashes:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Map of existing content hashes to item IDs
+
+  /direct/v1/ingest/file:
+    post:
+      tags: [Ingest]
+      security:
+        - ShortTicket: []
+        - BearerPAT: []
+      summary: Direct file upload (screenshot/image/pdf) bypassing Next.js
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                title:
+                  type: string
+                source_channel:
+                  type: string
+                  enum: [web_drop, agent, extension, bot]
+                priority:
+                  type: string
+                  enum: [realtime, bulk]
+                  default: realtime
+      responses:
+        '202':
+          description: Accepted & queued (or deduplicated)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemSummary'
+
+  /direct/v1/ingest/webpage:
+    post:
+      tags: [Ingest]
+      security:
+        - ShortTicket: []
+        - BearerPAT: []
+      summary: Ingest URL (Go singleflight fetch) or pre-rendered DOM snapshot from extension
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                title:
+                  type: string
+                raw_html:
+                  type: string
+                  description: Optional rendered DOM captured by Manifest V3 extension (Alt+S).
+                source_channel:
+                  type: string
+                  enum: [extension, web_drop, bookmark_import, bot]
+                priority:
+                  type: string
+                  enum: [realtime, bulk]
+                  default: realtime
+      responses:
+        '202':
+          description: Accepted & queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemSummary'
+
+  /direct/v1/ingest/bookmarks:
+    post:
+      tags: [Ingest]
+      security:
+        - ShortTicket: []
+        - BearerPAT: []
+      summary: Bulk import Netscape bookmarks.html into low-priority bulk stream
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '202':
+          description: Bulk import queued
+
+  /direct/v1/events/stream:
+    get:
+      tags: [Realtime]
+      summary: Server-Sent Events (SSE) progress and new-item stream directly from Go
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: text/event-stream
+
+  /api/v1/search:
+    get:
+      tags: [Search]
+      security:
+        - SessionCookie: []
+        - BearerPAT: []
+      summary: Hybrid RRF search across FTS + 384-dim text_vec + 768-dim SigLIP 2 image_vec
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: link_status
+          in: query
+          schema:
+            type: string
+            enum: [alive, dead_404, unreachable]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 30
+      responses:
+        '200':
+          description: Ranked hybrid search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+
+  /api/v1/items:
+    get:
+      tags: [Items]
+      security:
+        - SessionCookie: []
+        - BearerPAT: []
+      summary: Cursor-paginated item feed for 60fps virtual masonry
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: cluster_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: link_status
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Page of items
+
+  /api/v1/items/{id}:
+    get:
+      tags: [Items]
+      security:
+        - SessionCookie: []
+        - BearerPAT: []
+      summary: Fetch full item detail including sanitized markdown and OCR text
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Item detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemDetail'
+    delete:
+      tags: [Items]
+      security:
+        - SessionCookie: []
+        - BearerPAT: []
+      summary: Delete an item and its stored blobs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Deleted
+
+  /api/v1/clusters:
+    get:
+      tags: [Clusters]
+      security:
+        - SessionCookie: []
+      summary: List HDBSCAN auto-generated topic clusters
+      responses:
+        '200':
+          description: Clusters
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AutoCluster'
+
+  /api/v1/collections:
+    get:
+      tags: [Collections]
+      security:
+        - SessionCookie: []
+      summary: List user collections (with optional public share slugs)
+      responses:
+        '200':
+          description: Collections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Collection'

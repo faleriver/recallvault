@@ -1,0 +1,45 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Go
+*.exe
+*.out
+*.test
+coverage.out
+services/go-core/bin/
+
+# Node / Next.js / Extension
+node_modules/
+apps/web/.next/
+apps/web/out/
+apps/extension/dist/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Python / uv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local Runtime Data & Model Caches
+data/
+.cache/
+*.onnx
+*.onnx_data
+benchmarks/pprof/*.prof
+benchmarks/pprof/*.svg

@@ -1,0 +1,134 @@
+# Default 2C4G single-node lightweight deployment (<1 GB pull, <600 MB idle RAM)
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - web
+      - go-core
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+  web:
+    build:
+      context: ../apps/web
+    restart: unless-stopped
+    environment:
+      - GO_INTERNAL_URL=http://go-core:8081
+      - SESSION_SECRET=${SESSION_SECRET:-dev-session-secret-change-me-32bytes}
+      - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - DEMO_MODE=${DEMO_MODE:-false}
+    depends_on:
+      - go-core
+    deploy:
+      resources:
+        limits:
+          memory: 300M
+
+  go-core:
+    build:
+      context: ../services/go-core
+    restart: unless-stopped
+    command: ["--mode=all"]
+    environment:
+      - HTTP_ADDR=:8081
+      - DATABASE_URL=postgres://recall:${DB_PASSWORD:-recall_dev_pass}@postgres:5432/recall?sslmode=disable
+      - REDIS_URL=redis://redis:6379/0
+      - PYTHON_GRPC_ADDR=py-intel:50051
+      - STORAGE_DIR=/data/blobs
+      - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - DEMO_MODE=${DEMO_MODE:-false}
+    volumes:
+      - recall_blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  py-intel:
+    build:
+      context: ../services/py-intel
+    restart: unless-stopped
+    environment:
+      - GRPC_ADDR=0.0.0.0:50051
+      - MODEL_CACHE_DIR=/data/models
+      - IDLE_UNLOAD_SECONDS=${IDLE_UNLOAD_SECONDS:-600}
+      - ONNX_INTRA_THREADS=${ONNX_INTRA_THREADS:-2}
+      - MAX_BATCH_SIZE=${MAX_BATCH_SIZE:-16}
+      - MALLOC_ARENA_MAX=2
+      - HF_ENDPOINT=${HF_ENDPOINT:-}
+    volumes:
+      - recall_models:/data/models
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=50
+    environment:
+      - POSTGRES_USER=recall
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-recall_dev_pass}
+      - POSTGRES_DB=recall
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recall -d recall"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  redis:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command:
+      - valkey-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 224M
+
+volumes:
+  recall_blobs:
+  recall_models:
+  pg_data:
+  redis_data:

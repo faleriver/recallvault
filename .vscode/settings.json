@@ -1,0 +1,30 @@
+{
+  "eslint.workingDirectories": [
+    "apps/web",
+    "apps/extension"
+  ],
+  "python.defaultInterpreterPath": "${workspaceFolder}/services/py-intel/.venv/bin/python",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/services/py-intel"
+  ],
+  "ruff.path": [
+    "${workspaceFolder}/services/py-intel/.venv/bin/ruff"
+  ],
+  "go.lintTool": "golangci-lint-v2",
+  "go.testFlags": [
+    "-v",
+    "-race"
+  ],
+  "gopls": {
+    "ui.diagnostic.analyses": {
+      "unusedparams": true,
+      "shadow": false
+    }
+  },
+  "yaml.schemas": {
+    "https://raw.githubusercontent.com/compose-spec/compose-spec/master/schema/compose-spec.json": "deploy/docker-compose*.yml"
+  },
+  "files.associations": {
+    "Caddyfile": "caddyfile"
+  }
+}

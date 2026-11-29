@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bufbuild/buf-action@v1
+        with:
+          input: .
+
+  go-core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/go-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/go-core/go.mod
+      - name: Verify pure-Go CGO_ENABLED=0 build
+        run: |
+          CGO_ENABLED=0 go build ./cmd/server
+          CGO_ENABLED=0 go build ./cmd/recall-agent
+      - name: Run unit tests (no-cgo + race)
+        run: |
+          CGO_ENABLED=0 go test ./...
+          CGO_ENABLED=1 go test -race -v ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          working-directory: services/go-core
+          version: latest
+
+  py-intel:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/py-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen || uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -v

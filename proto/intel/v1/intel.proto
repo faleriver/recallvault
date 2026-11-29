@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package intel.v1;
+
+option go_package = "github.com/faleriver/recallvault/services/go-core/gen/intel/v1;intelv1";
+
+// IntelligenceService is the internal stateless local ONNX compute service
+// invoked exclusively by Go Worker / Go Gateway over internal Docker networking.
+service IntelligenceService {
+  // AnalyzeBatch processes a batch of ingested items (OCR + 384-dim text embedding
+  // + 768-dim SigLIP 2 cross-modal image embedding), feeding Python's dynamic micro-batcher.
+  rpc AnalyzeBatch(AnalyzeBatchRequest) returns (AnalyzeBatchResponse);
+
+  // EncodeQuery encodes a Cmd+K search query into 384-dim text space and
+  // optionally 768-dim SigLIP 2 cross-modal visual space (<30ms warm latency target).
+  rpc EncodeQuery(EncodeQueryRequest) returns (EncodeQueryResponse);
+
+  // ReclusterItems runs unsupervised HDBSCAN clustering over 384-dim text vectors
+  // to generate zero-organization thematic clusters and centroids.
+  rpc ReclusterItems(ReclusterItemsRequest) returns (ReclusterItemsResponse);
+
+  // GetWorkerTelemetry reports Python worker RSS memory and inference metrics
+  // so Go Worker can dynamically throttle bulk queue polling (adaptive backpressure).
+  rpc GetWorkerTelemetry(GetWorkerTelemetryRequest) returns (GetWorkerTelemetryResponse);
+}
+
+message AnalyzeItemInput {
+  string item_id = 1;
+  // "screenshot" | "webpage" | "bookmark" | "pdf" | "note"
+  string kind = 2;
+  // Pre-resized JPEG bytes (max 1600px) sent by Go Worker for OCR and SigLIP 2 vision tower.
+  bytes image_bytes = 3;
+  // Title + cleaned webpage markdown / note / PDF extracted text.
+  string text_content = 4;
+  bool run_ocr = 5;
+}
+
+message AnalyzeBatchRequest {
+  repeated AnalyzeItemInput items = 1;
+}
+
+message AnalyzeItemResult {
+  string item_id = 1;
+  string ocr_text = 2;
+  // 384-dim multilingual-e5-small normalized embedding (passage prefix).
+  repeated float text_vec = 3;
+  // 768-dim SigLIP 2 (onnx-community/siglip2-base-patch16-224-ONNX) normalized visual embedding.
+  repeated float image_vec = 4;
+  string model_version = 5;
+  int32 inference_ms = 6;
+  // Per-item error allows partial batch success without failing healthy items.
+  string error_message = 7;
+}
+
+message AnalyzeBatchResponse {
+  repeated AnalyzeItemResult results = 1;
+}
+
+message EncodeQueryRequest {
+  string query = 1;
+  // When true, also encodes query through SigLIP 2 text encoder into 768-dim image space.
+  bool include_image_space = 2;
+}
+
+message EncodeQueryResponse {
+  // 384-dim multilingual-e5-small normalized query embedding ("query: " prefix).
+  repeated float text_vec = 1;
+  // 768-dim SigLIP 2 normalized cross-modal query embedding.
+  repeated float image_vec = 2;
+  int32 inference_ms = 3;
+  string model_version = 4;
+}
+
+message VectorPoint {
+  string item_id = 1;
+  // 384-dim text embedding.
+  repeated float vec = 2;
+  string title_hint = 3;
+}
+
+message ReclusterItemsRequest {
+  repeated VectorPoint points = 1;
+  int32 min_cluster_size = 2;
+}
+
+message ClusterAssignment {
+  int32 cluster_index = 1;
+  string suggested_label = 2;
+  repeated string item_ids = 3;
+  // 384-dim normalized cluster centroid stored in auto_clusters.centroid_vec.
+  repeated float centroid_vec = 4;
+}
+
+message ReclusterItemsResponse {
+  repeated ClusterAssignment clusters = 1;
+}
+
+message GetWorkerTelemetryRequest {}
+
+message GetWorkerTelemetryResponse {
+  uint64 rss_memory_bytes = 1;
+  bool models_loaded = 2;
+  bool models_downloading = 3;
+  int32 pending_batch_size = 4;
+  double avg_inference_ms = 5;
+  string model_version = 6;
+  int64 idle_seconds = 7;
+}

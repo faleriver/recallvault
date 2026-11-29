@@ -1,0 +1,16 @@
+:80 {
+	encode zstd gzip
+
+	# Data plane: large uploads, binary thumbnails, and SSE streams go directly to Go
+	# (NEVER through Next.js BFF).
+	handle /direct/* {
+		reverse_proxy go-core:8081 {
+			flush_interval -1
+		}
+	}
+
+	# Control plane & UI: everything else routes to Next.js standalone server
+	handle {
+		reverse_proxy web:3000
+	}
+}
