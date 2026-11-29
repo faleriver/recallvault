@@ -1,4 +1,6 @@
 # Local host-dev dependencies only (PostgreSQL 16 + pgvector & Valkey 8 exposed on localhost)
+name: recallvault-dev
+
 services:
   postgres:
     image: pgvector/pgvector:pg16

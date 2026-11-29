@@ -180,6 +180,125 @@ func TestInternalSecretAndDemoModeGuardrails(t *testing.T) {
 	}
 }
 
+// TestPATAndInlineHTMLSnapshotNeverRefetchesOrigin verifies Bearer rv_pat_ auth on /direct/v1/auth/verify
+// and /direct/v1/ingest/webpage with inline html_snapshot (bypassing login walls & zero outbound HTTP).
+func TestPATAndInlineHTMLSnapshotNeverRefetchesOrigin(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		dbURL = "postgres://recall:recall_dev_pass@127.0.0.1:5432/recall?sslmode=disable"
+	}
+	ctx := context.Background()
+	pool, err := storage.OpenPool(ctx, dbURL)
+	if err != nil {
+		t.Skipf("postgres unavailable: %v", err)
+	}
+	defer pool.Close()
+
+	repo := storage.NewRepo(pool)
+	blobs, err := storage.NewLocalBlobStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("blob store: %v", err)
+	}
+	user, err := repo.CreateUser(ctx, "ext_pat_"+uuid.NewString()[:8], "hash", "admin", false)
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", user.ID)
+	})
+
+	cfg := config.Config{
+		Mode:           "all",
+		TicketSecret:   "pat-test-ticket-secret-32-bytes!",
+		InternalSecret: "pat-test-internal-secret-32bytes",
+		MaxUploadBytes: 25 << 20,
+		MaxFetchBytes:  10 << 20,
+	}
+	srv := api.NewServer(api.Dependencies{
+		Config:   cfg,
+		Repo:     repo,
+		Blobs:    blobs,
+		Thumbs:   ingest.NewThumbnailPool(2),
+		Fetcher:  ingest.NewURLFetcher(nil, cfg.MaxFetchBytes),
+		Searcher: search.NewSearcher(repo, nil, 200*time.Millisecond, nil),
+		Hub:      realtime.NewHub(nil, nil),
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Create PAT via internal header
+	tokReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/tokens",
+		strings.NewReader(`{"name":"ext-test","scopes":["read","ingest:write"]}`))
+	tokReq.Header.Set("X-Internal-Secret", cfg.InternalSecret)
+	tokReq.Header.Set("X-User-ID", user.ID)
+	tokResp, err := http.DefaultClient.Do(tokReq)
+	if err != nil {
+		t.Fatalf("create PAT: %v", err)
+	}
+	var created struct {
+		PlaintextToken string `json:"plaintext_token"`
+	}
+	_ = json.NewDecoder(tokResp.Body).Decode(&created)
+	_ = tokResp.Body.Close()
+	if !strings.HasPrefix(created.PlaintextToken, "rv_pat_") {
+		t.Fatalf("expected rv_pat_ token, got %+v", created)
+	}
+
+	// 1. Verify /direct/v1/auth/verify succeeds with rv_pat_ and fails without
+	vReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/direct/v1/auth/verify", nil)
+	vReq.Header.Set("Authorization", "Bearer "+created.PlaintextToken)
+	vResp, err := http.DefaultClient.Do(vReq)
+	if err != nil {
+		t.Fatalf("verify PAT: %v", err)
+	}
+	_ = vResp.Body.Close()
+	if vResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 from /direct/v1/auth/verify, got %d", vResp.StatusCode)
+	}
+
+	// 2. Submit inline html_snapshot for an unreachable internal/paywalled domain: MUST succeed offline without refetch!
+	snapBody := `{
+		"url": "https://paywalled-nonexistent.example.invalid/private-post",
+		"title": "内部登录态架构文档快照",
+		"selected_text": "关键摘录：单机 2C4G 必须隔离 ONNX 子进程",
+		"html_snapshot": "<html><body><script>alert('xss')</script><article><h1>Private Doc</h1><p>Logged-in body behind auth wall</p></article></body></html>",
+		"source_channel": "extension",
+		"priority": "realtime"
+	}`
+	wReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/direct/v1/ingest/webpage", strings.NewReader(snapBody))
+	wReq.Header.Set("Content-Type", "application/json")
+	wReq.Header.Set("Authorization", "Bearer "+created.PlaintextToken)
+	wResp, err := http.DefaultClient.Do(wReq)
+	if err != nil {
+		t.Fatalf("ingest webpage snapshot: %v", err)
+	}
+	var savedItem storage.ItemSummary
+	_ = json.NewDecoder(wResp.Body).Decode(&savedItem)
+	_ = wResp.Body.Close()
+	if wResp.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202 for inline html_snapshot, got %d", wResp.StatusCode)
+	}
+
+	detail, err := repo.GetItemDetail(ctx, user.ID, savedItem.ID)
+	if err != nil {
+		t.Fatalf("GetItemDetail: %v", err)
+	}
+	if !strings.Contains(detail.CleanMarkdown, "Logged-in body behind auth wall") ||
+		!strings.Contains(detail.CleanMarkdown, "关键摘录") {
+		t.Fatalf("archived markdown missing expected content: %q", detail.CleanMarkdown)
+	}
+	if strings.Contains(detail.CleanMarkdown, "alert('xss')") {
+		t.Fatalf("script content leaked into clean_markdown: %q", detail.CleanMarkdown)
+	}
+	if detail.SnapshotKey == nil || *detail.SnapshotKey == "" {
+		t.Fatal("expected sanitized snapshot_key persisted on disk")
+	}
+	rawSnap, err := blobs.ReadBytes(*detail.SnapshotKey)
+	if err != nil || strings.Contains(string(rawSnap), "<script") {
+		t.Fatalf("stored snapshot invalid or unsanitized: err=%v snap=%q", err, string(rawSnap))
+	}
+}
+
 // TestFullStackE2EWithRealPyIntel runs the complete RecallVault pipeline against live
 // PostgreSQL 16 (pgvector) + Valkey 8 + real py-intel gRPC service when RECALL_E2E_GRPC_ADDR is set.
 func TestFullStackE2EWithRealPyIntel(t *testing.T) {

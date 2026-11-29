@@ -3,6 +3,7 @@ module github.com/faleriver/recallvault/services/go-core
 go 1.27
 
 require (
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/microcosm-cc/bluemonday v1.0.27

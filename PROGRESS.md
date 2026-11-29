@@ -123,12 +123,43 @@ Implemented complete Next.js 15 App Router frontend & control-plane BFF in `apps
 
 ---
 
-## Next Up — Step 2a & Step 3
-1. **Step 2a**:
-   - `services/go-core/cmd/recall-agent`: Cross-platform pure-Go (`CGO_ENABLED=0`) `fsnotify` local screenshot watcher daemon (`rv_pat_` auth, SHA-256 pre-check, debounce, exponential retry, `<10 MB` static binary).
-   - `apps/extension`: Manifest V3 browser extension (`Alt+S` active-tab rendered DOM capture behind login walls + popup settings for endpoint & `rv_pat_`).
-2. **Step 3**:
-   - Dead-link 404 periodic checker worker + `deploy/docker-compose.cluster.yml` (`--mode=gateway/worker` + OpenTelemetry observability profile) + `deploy/install.sh`.
-   - `benchmarks/k6/`, `benchmarks/pprof/`, and 4 English ADRs (`docs/adr/001..004`).
+### Step 2a — Pure-Go `recall-agent` Daemon & Manifest V3 Browser Extension
+Implemented zero-friction local screenshot syncing and authenticated DOM snapshot clipping directly against `go-core` via `rv_pat_` Personal Access Tokens:
+- **Pure-Go Local Screenshot Watcher (`services/go-core/cmd/recall-agent` & `internal/agent/`)**:
+  - Cross-platform `fsnotify` (`Create | Write | Rename`) monitoring with strict file filtering (`filter.go`): ignores dotfiles (`.` prefix) and temp suffixes (`.tmp`, `.part`, `.crdownload`), accepting only `.png`, `.jpg`, `.jpeg`, `.webp`.
+  - 500ms write-burst debounce + secondary file-size/mtime stability verification (`watcher.go`) preventing partial-write screenshot reads; race-free `stopped` + `sync.WaitGroup` shutdown draining.
+  - Default new-files-only mode with explicit `--scan-existing` flag + persisted `path + size + mtime` local state cache (`state.go`) avoiding duplicate API traffic on restarts.
+  - Constant-memory streaming pipeline (`client.go`, zero `os.ReadFile` on image bytes): `StreamSHA256` → `POST /direct/v1/ingest/check-hash` (0-byte instant dedup skip) → `io.Pipe` streaming multipart upload to `POST /direct/v1/ingest/file` with `Authorization: Bearer rv_pat_...`.
+  - Bounded concurrency semaphore + exponential backoff retries honoring `429 Retry-After`; immediate non-retryable abort with clear error diagnostics on `401`/`403`/`400`/`413`/`415`.
+  - Secure credential loading (`config.go`): `RECALL_PAT` / `RECALL_SERVER_URL` env vars + `~/.config/recall-agent/config.json` enforcing strict `0600` permissions (`--init-config` helper).
+- **Manifest V3 Browser Extension (`apps/extension/`)**:
+  - Minimal-privilege `manifest.json`: `permissions: ["activeTab", "scripting", "storage"]`, `optional_host_permissions: ["http://*/*", "https://*/*"]` (zero `<all_urls>` at install), dual Chrome `service_worker` + Firefox Gecko 121+ `scripts` (`type: "module"`).
+  - Popup UI (`popup.html`, `popup.css`, `src/popup.js`): self-hosted server URL + `rv_pat_` config, on-demand `chrome.permissions.request` scoped strictly to configured server origin, and one-click "Test Connection" against `GET /direct/v1/auth/verify`.
+  - `Alt+S` shortcut & click capture (`src/background.js`, `src/extractor.js`): gracefully ignores `chrome://`/`edge://`/`about:`/`file://` internal pages, strips scripts/styles/noscript/iframes/inline handlers, caps total JSON payload strictly `<= 2 MiB`, extracts `title`/`url`/`og_image`/`selected_text`/`html_snapshot`, posts directly to Go `/direct/v1/ingest/webpage` with `Bearer rv_pat_`, and surfaces badge states (`...`/`✓`/`!`) + 2-second closed Shadow DOM Toast.
+- **Go Backend & Contract Sync**:
+  - Added `GET /direct/v1/auth/verify` (`handleVerifyDirectAuth`) and inline `html_snapshot` / `selected_text` / `og_image` handling in `handleIngestWebpage` (skipping outbound origin fetch completely when authenticated DOM HTML is supplied).
+  - Updated `proto/openapi/v1/api.yaml`, regenerated `apps/web/src/lib/api-client/schema.d.ts`, added `make build-agent` & `make test-ext`, and added the `extension` job to `.github/workflows/ci.yml`.
+
+#### Verified Step 2a Gates & Live `:8080` PAT E2E Results
+- **3-Platform Pure Static Cross-Compilation (`make build-agent`, `CGO_ENABLED=0 -trimpath -ldflags="-s -w"`, target `< 10 MB`)**:
+  - `recall-agent-darwin-arm64`: **`6.3 MB`** (`Mach-O 64-bit arm64`) ✅
+  - `recall-agent-linux-amd64`: **`6.7 MB`** (`ELF 64-bit x86-64, statically linked, stripped`) ✅
+  - `recall-agent-windows-amd64.exe`: **`6.9 MB`** (`PE32+ x86-64 Windows console`) ✅
+- **Unit, Race & Extension Suites**:
+  - `golangci-lint v2` **0 issues**; `CGO_ENABLED=0 go test ./...` PASS; `CGO_ENABLED=1 go test -race -v ./...` PASS (including `internal/agent` debounce/dedup/401/429/0600 tests + `TestPATAndInlineHTMLSnapshotNeverRefetchesOrigin`).
+  - `make test-ext` (`node --test apps/extension/tests/*.test.mjs`): **4/4 PASS** (MV3 minimal permissions + Firefox dual declaration, blocked internal schemes, XSS/noise stripping + 2 MiB cap, `rv_pat_` payload builder).
+- **Live 12-Step PAT E2E Suite Against Running 6-Container Stack (`http://127.0.0.1:8080`)**:
+  - Admin login → minted real `rv_pat_` via `/api/v1/tokens` → `/direct/v1/auth/verify` valid `200` / invalid `401` ✅
+  - Ran `recall-agent-linux-amd64` on temp watch dir → dropped bilingual EN+ZH error PNG → synced (`deduplicated=false`) → dropped identical second copy → 0-byte `check-hash` instant dedup (`deduplicated=true`, same `item_id`) → graceful `SIGTERM` exit (`rc=0`) ✅
+  - Live Go Worker + `py-intel` RapidOCR extracted both EN (`ConnectionPoolExhausted`) & ZH (`数据库连接池耗尽告警请检查最大连接数上限`) → `Cmd+K` search hit uploaded screenshot in **`mode=hybrid`** for both EN & ZH queries ✅
+  - Ran real Manifest V3 `extractor.js` (`buildIngestRequest`) with `Bearer rv_pat_` against unreachable `.invalid` login-wall URL → `POST /direct/v1/ingest/webpage` `202 Accepted` (zero origin refetch) → RSC offline reader `GET /items/<id>` returned `200 OK` with bilingual content rendered and `<script>` / `onclick=` stripped ✅
+  - Revoked PAT via `DELETE /api/v1/tokens/<id>` → `/direct/v1/auth/verify` immediately returned `401` ✅
+
+---
+
+## Next Up — Step 3 (Anti-Rot Dead-Link Checker, Cluster Split, Observability, Benchmarks & ADRs)
+1. **Dead-link 404 periodic checker worker** (SSRF-safe HEAD/GET fallback, consecutive-failure state machine marking `link_status='dead_404'`, SSE notification).
+2. **`deploy/docker-compose.cluster.yml`** (`--mode=gateway` + `--mode=worker` horizontal split + optional OpenTelemetry tracing/observability profile) and **`deploy/install.sh`** one-command installer.
+3. **`benchmarks/k6/`, `benchmarks/pprof/`**, and **4 English ADRs** (`docs/adr/001..004`) plus polished open-source `README.md`.
 
 

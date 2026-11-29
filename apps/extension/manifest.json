@@ -1,15 +1,32 @@
 {
   "manifest_version": 3,
   "name": "RecallVault Clipper",
-  "version": "0.1.0",
-  "description": "Capture rendered webpage DOM snapshots behind login walls to your self-hosted RecallVault.",
+  "version": "0.2.0",
+  "description": "Capture authenticated webpage DOM snapshots behind login walls straight into your self-hosted RecallVault.",
   "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "src/background.js",
+    "scripts": ["src/background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "RecallVault Clipper (Alt+S)"
+  },
   "commands": {
     "capture-page": {
       "suggested_key": {
-        "default": "Alt+S"
+        "default": "Alt+S",
+        "mac": "Alt+S"
       },
-      "description": "Capture current page DOM to RecallVault"
+      "description": "Capture rendered DOM snapshot to RecallVault"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "clipper@recallvault.local",
+      "strict_min_version": "121.0"
     }
   }
 }

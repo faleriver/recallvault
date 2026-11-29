@@ -1,4 +1,4 @@
-.PHONY: help proto proto-lint proto-go proto-py gen-openapi dev-deps-up dev-deps-down build-go test-go lint-go test-py lint-py check-web check
+.PHONY: help proto proto-lint proto-go proto-py gen-openapi dev-deps-up dev-deps-down build-go build-agent test-go lint-go test-py lint-py check-web test-ext check
 
 help:
 	@echo "RecallVault Monorepo Targets:"
@@ -7,12 +7,14 @@ help:
 	@echo "  make dev-deps-up    - Start local Postgres (pgvector) + Valkey for host dev"
 	@echo "  make dev-deps-down  - Stop local Postgres + Valkey"
 	@echo "  make build-go       - Build static server & recall-agent with CGO_ENABLED=0"
+	@echo "  make build-agent    - Cross-compile pure-Go recall-agent (linux/darwin/windows <10MB)"
 	@echo "  make test-go        - Run Go race tests + CGO_ENABLED=0 compile verification"
 	@echo "  make lint-go        - Run golangci-lint v2 on services/go-core"
 	@echo "  make test-py        - Run pytest on services/py-intel"
 	@echo "  make lint-py        - Run ruff lint & format check on services/py-intel"
 	@echo "  make check-web      - Run Next.js typecheck, eslint, and production build"
-	@echo "  make check          - Run proto lint + Go/Python/Web checks"
+	@echo "  make test-ext       - Run Manifest V3 browser extension unit & manifest tests"
+	@echo "  make check          - Run proto lint + Go/Python/Web/Extension checks"
 
 proto-lint:
 	buf lint
@@ -42,8 +44,15 @@ dev-deps-down:
 	docker compose -f deploy/docker-compose.dev.yml down
 
 build-go:
-	cd services/go-core && CGO_ENABLED=0 go build -o bin/server ./cmd/server
-	cd services/go-core && CGO_ENABLED=0 go build -o bin/recall-agent ./cmd/recall-agent
+	cd services/go-core && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/server ./cmd/server
+	cd services/go-core && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/recall-agent ./cmd/recall-agent
+
+build-agent:
+	cd services/go-core && mkdir -p bin
+	cd services/go-core && CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/recall-agent-linux-amd64 ./cmd/recall-agent
+	cd services/go-core && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o bin/recall-agent-darwin-arm64 ./cmd/recall-agent
+	cd services/go-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/recall-agent-windows-amd64.exe ./cmd/recall-agent
+	ls -lh services/go-core/bin/recall-agent-*
 
 test-go:
 	cd services/go-core && CGO_ENABLED=0 go test ./...
@@ -64,4 +73,7 @@ gen-openapi:
 check-web:
 	cd apps/web && pnpm typecheck && pnpm lint && pnpm build
 
-check: proto-lint lint-go test-go lint-py test-py check-web
+test-ext:
+	node --test apps/extension/tests/*.test.mjs
+
+check: proto-lint lint-go test-go lint-py test-py check-web test-ext

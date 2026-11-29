@@ -91,8 +91,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) registerRoutes() {
-	// System
+	// System & direct PAT verification (used by recall-agent and browser extension)
 	s.mux.HandleFunc("GET /direct/v1/health", s.handleHealth)
+	s.mux.HandleFunc("GET /direct/v1/auth/verify", s.handleVerifyDirectAuth)
 
 	// Internal BFF-only endpoint protected by X-Internal-Secret
 	s.mux.HandleFunc("POST /internal/v1/tickets", s.handleMintInternalTicket)
@@ -215,6 +216,25 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleVerifyDirectAuth(w http.ResponseWriter, r *http.Request) {
+	p, err := s.authenticate(r, "ingest:write", "")
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		return
+	}
+	u, err := s.repo.GetUserByID(r.Context(), p.UserID)
+	username := "user"
+	if err == nil {
+		username = u.Username
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"valid":    true,
+		"user_id":  p.UserID,
+		"username": username,
+		"via":      p.Via,
+	})
 }
 
 func (s *Server) handleMintInternalTicket(w http.ResponseWriter, r *http.Request) {
@@ -629,6 +649,9 @@ func (s *Server) handleIngestWebpage(w http.ResponseWriter, r *http.Request) {
 		URL           string `json:"url"`
 		Title         string `json:"title"`
 		RawHTML       string `json:"raw_html"`
+		HTMLSnapshot  string `json:"html_snapshot"`
+		SelectedText  string `json:"selected_text"`
+		OGImage       string `json:"og_image"`
 		SourceChannel string `json:"source_channel"`
 		Priority      string `json:"priority"`
 	}
@@ -646,9 +669,15 @@ func (s *Server) handleIngestWebpage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	inlineHTML := strings.TrimSpace(body.HTMLSnapshot)
+	if inlineHTML == "" {
+		inlineHTML = strings.TrimSpace(body.RawHTML)
+	}
+
 	var page ingest.FetchedPage
-	if strings.TrimSpace(body.RawHTML) != "" {
-		page = s.fetcher.SanitizeDOM(body.URL, normURL, body.Title, body.RawHTML)
+	if inlineHTML != "" {
+		// Extension / client provided rendered DOM snapshot directly: NEVER perform outbound fetch.
+		page = s.fetcher.SanitizeDOM(body.URL, normURL, body.Title, inlineHTML)
 	} else {
 		page, err = s.fetcher.Fetch(r.Context(), body.URL)
 		if err != nil {
@@ -661,6 +690,13 @@ func (s *Server) handleIngestWebpage(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.TrimSpace(body.Title) != "" {
 			page.Title = strings.TrimSpace(body.Title)
+		}
+	}
+
+	if sel := strings.TrimSpace(body.SelectedText); sel != "" {
+		page.CleanText = "> " + sel + "\n\n" + page.CleanText
+		if len([]rune(sel)) <= 240 {
+			page.Summary = sel
 		}
 	}
 

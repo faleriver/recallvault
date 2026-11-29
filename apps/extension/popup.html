@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RecallVault Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="header">
+        <div class="logo">R</div>
+        <div>
+          <h1>RecallVault Clipper</h1>
+          <p class="subtitle">Alt+S · Authenticated DOM Snapshot</p>
+        </div>
+      </header>
+
+      <form id="settings-form" class="form">
+        <label class="field">
+          <span>Self-Hosted Server URL</span>
+          <input
+            id="server-url"
+            type="url"
+            placeholder="http://localhost:8080"
+            required
+          />
+        </label>
+
+        <label class="field">
+          <span>Personal Access Token (<code>rv_pat_</code>)</span>
+          <input
+            id="pat-token"
+            type="password"
+            placeholder="rv_pat_..."
+            required
+          />
+        </label>
+
+        <div class="actions">
+          <button type="submit" id="save-btn" class="btn primary">Save Config</button>
+          <button type="button" id="test-btn" class="btn secondary">Test Connection</button>
+        </div>
+      </form>
+
+      <button type="button" id="clip-btn" class="btn clip">
+        Clip Current Page (Alt+S)
+      </button>
+
+      <p id="status" class="status" role="status"></p>
+    </main>
+    <script type="module" src="src/popup.js"></script>
+  </body>
+</html>

@@ -38,6 +38,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/direct/v1/auth/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verify rv_pat_ personal access token validity for recall-agent and browser extension */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Token valid */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/status": {
         parameters: {
             query?: never;
@@ -553,6 +587,12 @@ export interface paths {
                         title?: string;
                         /** @description Optional rendered DOM captured by Manifest V3 extension (Alt+S). */
                         raw_html?: string;
+                        /** @description Preferred alias for rendered DOM snapshot captured by browser extension. */
+                        html_snapshot?: string;
+                        /** @description Optional highlighted text excerpt from the active browser tab. */
+                        selected_text?: string;
+                        /** @description Optional og:image URL extracted from the active tab. */
+                        og_image?: string;
                         /** @enum {string} */
                         source_channel?: "extension" | "web_drop" | "bookmark_import" | "bot";
                         /**
