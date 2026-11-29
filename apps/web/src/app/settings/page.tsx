@@ -31,26 +31,26 @@ export default async function SettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#0A0B0E]">
-      <header className="sticky top-0 z-20 border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800/80 dark:bg-[#0E1015]/80">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
+    <div className="rv-canvas-bg min-h-screen">
+      <header className="sticky top-0 z-20 border-b border-stone-200/75 bg-white/75 backdrop-blur-xl dark:border-white/[0.06] dark:bg-[#08090C]/75">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-5">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 px-2.5 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 text-xs font-medium text-stone-600 transition hover:border-stone-300 hover:text-stone-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-white/[0.15] dark:hover:text-zinc-100"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Vault
+              Vault
             </Link>
-            <h1 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Settings & Personal Access Tokens
+            <h1 className="text-sm font-semibold tracking-[-0.015em] text-stone-900 dark:text-zinc-100">
+              Settings &amp; Personal Access Tokens
             </h1>
           </div>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-8">
+      <main className="mx-auto max-w-3xl px-5 py-9">
         <SettingsClient isDemo={auth.isDemo} initialTokens={tokens} />
       </main>
     </div>

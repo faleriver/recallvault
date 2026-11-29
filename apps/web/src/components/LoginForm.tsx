@@ -38,7 +38,7 @@ export function LoginForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        <label className="mb-1.5 block text-xs font-medium text-stone-600 dark:text-zinc-300">
           Username
         </label>
         <input
@@ -46,12 +46,12 @@ export function LoginForm() {
           required
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          className="h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 text-sm text-stone-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/15 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-100 dark:focus:border-sky-400/60 dark:focus:bg-white/[0.05]"
         />
       </div>
 
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        <label className="mb-1.5 block text-xs font-medium text-stone-600 dark:text-zinc-300">
           Password
         </label>
         <input
@@ -60,12 +60,12 @@ export function LoginForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••••••"
-          className="h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 text-sm text-stone-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/15 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-100 dark:focus:border-sky-400/60 dark:focus:bg-white/[0.05]"
         />
       </div>
 
       {error && (
-        <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+        <p className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-400">
           {error}
         </p>
       )}
@@ -73,7 +73,7 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
+        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-stone-900 text-sm font-medium text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
       >
         {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
         Sign In

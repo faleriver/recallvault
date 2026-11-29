@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  CornerDownLeft,
   Eye,
   FileText,
   Image as ImageIcon,
@@ -24,24 +25,33 @@ const SOURCE_BADGES: Record<string, { label: string; className: string }> = {
   ocr: {
     label: "OCR",
     className:
-      "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
+      "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   },
   visual_semantic: {
     label: "Visual",
     className:
-      "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-300",
+      "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
   },
   text_semantic: {
-    label: "Text",
+    label: "Semantic",
     className:
-      "border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300",
+      "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300",
   },
   fts: {
     label: "FTS",
     className:
-      "border-zinc-400/30 bg-zinc-500/10 text-zinc-600 dark:text-zinc-300",
+      "border-stone-300/80 bg-stone-100 text-stone-600 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300",
   },
 };
+
+const SAMPLE_QUERIES = [
+  "数据库连接超时",
+  "ECONNREFUSED",
+  "dark terminal error screenshot",
+  "pgvector iterative_scan",
+  "SentencePiece",
+  "HDBSCAN",
+];
 
 export function CommandSearch({ open, onClose }: CommandSearchProps) {
   const router = useRouter();
@@ -87,7 +97,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
       } finally {
         setLoading(false);
       }
-    }, 150);
+    }, 140);
 
     return () => {
       clearTimeout(handle);
@@ -121,87 +131,84 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-4 pt-[11vh] backdrop-blur-md"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       onKeyDown={handleKeyDown}
     >
-      <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-[#111318]">
+      <div className="rv-modal-in w-full max-w-2xl overflow-hidden rounded-2xl border border-stone-200/90 bg-white/95 shadow-[0_32px_80px_-20px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#111218]/95">
         {/* Search Input Bar */}
-        <div className="flex items-center gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800/80">
+        <div className="flex items-center gap-3.5 border-b border-stone-200/80 px-5 py-4 dark:border-white/[0.07]">
           {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+            <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-sky-500" />
           ) : (
-            <Search className="h-4 w-4 text-zinc-400" />
+            <Search className="h-[18px] w-[18px] shrink-0 text-stone-400 dark:text-zinc-500" />
           )}
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search OCR text, visual semantics, or archived webpages (ZH / EN)..."
-            className="flex-1 bg-transparent text-sm text-zinc-900 placeholder-zinc-400 outline-none dark:text-zinc-100 dark:placeholder-zinc-500"
+            placeholder="Search screenshot OCR, visual concepts, or archived webpages (ZH / EN)..."
+            className="flex-1 bg-transparent text-[15px] text-stone-900 placeholder-stone-400 outline-none dark:text-zinc-100 dark:placeholder-zinc-500"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              className="rounded-md p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-white/[0.07] dark:hover:text-zinc-200"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           )}
-          <kbd className="hidden rounded border border-zinc-200 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 sm:inline dark:border-zinc-700">
+          <kbd className="hidden rounded-md border border-stone-200 bg-stone-50 px-1.5 py-0.5 font-mono text-[10px] text-stone-400 sm:inline dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-zinc-500">
             ESC
           </kbd>
         </div>
 
-        {/* Mode & Telemetry Bar */}
+        {/* Mode & Telemetry Ribbon */}
         {result && (
-          <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/70 px-4 py-1.5 text-xs dark:border-zinc-800/60 dark:bg-zinc-900/40">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between border-b border-stone-100 bg-stone-50/70 px-5 py-2 text-xs dark:border-white/[0.05] dark:bg-white/[0.02]">
+            <div className="flex items-center gap-2.5">
               {result.search_mode === "fts_degraded" || result.degraded_fts_only ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="h-3 w-3" />
                   FTS Degraded · Warming local ONNX models...
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-medium text-indigo-600 dark:text-indigo-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                   <Sparkles className="h-3 w-3" />
-                  Hybrid (FTS + E5 + SigLIP 2)
+                  Hybrid · FTS + E5 + SigLIP 2
                 </span>
               )}
-              <span className="text-zinc-500 dark:text-zinc-400">
-                {hits.length} results
+              <span className="text-[11px] text-stone-500 dark:text-zinc-400">
+                {hits.length} matches
               </span>
             </div>
-            <span className="font-mono text-[11px] text-zinc-400">
+            <span className="font-mono text-[11px] text-stone-400 dark:text-zinc-500">
               {result.latency_ms} ms
             </span>
           </div>
         )}
 
-        {/* Results List */}
-        <div className="max-h-[58vh] overflow-y-auto p-2">
+        {/* Results Body */}
+        <div className="max-h-[56vh] overflow-y-auto p-2.5">
           {!query.trim() ? (
-            <div className="space-y-3 px-3 py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
-              <p className="font-medium text-zinc-700 dark:text-zinc-300">
-                Instant Cross-Modal & OCR Search
+            <div className="px-4 py-8 text-center">
+              <p className="text-xs font-medium text-stone-600 dark:text-zinc-300">
+                Instant Bilingual OCR &amp; Cross-Modal Semantic Search
               </p>
-              <div className="flex flex-wrap justify-center gap-2">
-                {[
-                  "数据库连接超时",
-                  "ECONNREFUSED",
-                  "dark terminal error screenshot",
-                  "pgvector iterative_scan",
-                  "SentencePiece",
-                ].map((sample) => (
+              <p className="mt-1 text-[11px] text-stone-400 dark:text-zinc-500">
+                Try a query in English or Chinese — fused locally with RRF (k=60)
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {SAMPLE_QUERIES.map((sample) => (
                   <button
                     key={sample}
                     type="button"
                     onClick={() => setQuery(sample)}
-                    className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-600 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-indigo-500/60"
+                    className="rounded-full border border-stone-200/90 bg-stone-50/80 px-3 py-1 text-xs text-stone-600 transition hover:border-sky-400/60 hover:bg-sky-500/[0.06] hover:text-sky-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
                   >
                     {sample}
                   </button>
@@ -209,7 +216,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
               </div>
             </div>
           ) : hits.length === 0 && !loading ? (
-            <div className="px-4 py-10 text-center text-xs text-zinc-500">
+            <div className="px-4 py-12 text-center text-xs text-stone-500 dark:text-zinc-400">
               No matching fragments for &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -225,20 +232,20 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
                         onClose();
                         router.push(`/items/${hit.item.id}`);
                       }}
-                      className={`flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                      className={`flex w-full items-start gap-3.5 rounded-xl px-3.5 py-3 text-left transition ${
                         isActive
-                          ? "bg-indigo-500/10 ring-1 ring-indigo-500/30"
-                          : "hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50"
+                          ? "bg-sky-500/[0.09] ring-1 ring-sky-500/25 dark:bg-sky-400/[0.09] dark:ring-sky-400/25"
+                          : "hover:bg-stone-100/80 dark:hover:bg-white/[0.04]"
                       }`}
                     >
                       {hit.item.thumb_url ? (
                         <img
                           src={hit.item.thumb_url}
                           alt=""
-                          className="h-12 w-16 shrink-0 rounded-md border border-zinc-200 object-cover dark:border-zinc-800"
+                          className="h-13 w-[72px] shrink-0 rounded-lg border border-stone-200/80 object-cover dark:border-white/[0.08]"
                         />
                       ) : (
-                        <div className="flex h-12 w-16 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-100 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900">
+                        <div className="flex h-13 w-[72px] shrink-0 items-center justify-center rounded-lg border border-stone-200/80 bg-stone-100/70 text-stone-400 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-500">
                           {hit.item.kind === "screenshot" ? (
                             <ImageIcon className="h-4 w-4" />
                           ) : (
@@ -249,40 +256,49 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                          <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-stone-900 dark:text-zinc-100">
                             {hit.item.title}
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                            RRF {hit.score.toFixed(4)}
+                          <span className="shrink-0 font-mono text-[10px] text-stone-400 dark:text-zinc-500">
+                            {hit.score.toFixed(4)}
                           </span>
                         </div>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-zinc-500 dark:text-zinc-400">
-                          {hit.highlight_snippet || hit.item.summary_snippet || hit.item.original_url}
+                        <p className="mt-0.5 line-clamp-1 text-xs text-stone-500 dark:text-zinc-400">
+                          {hit.highlight_snippet ||
+                            hit.item.summary_snippet ||
+                            hit.item.original_url}
                         </p>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
                           {hit.matched_sources.map((src) => {
                             const meta = SOURCE_BADGES[src] || {
                               label: src,
-                              className: "border-zinc-700 bg-zinc-800 text-zinc-300",
+                              className:
+                                "border-zinc-700 bg-zinc-800 text-zinc-300",
                             };
                             return (
                               <span
                                 key={src}
-                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.className}`}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.className}`}
                               >
                                 {src === "ocr" && <ScanText className="h-2.5 w-2.5" />}
-                                {src === "visual_semantic" && <Eye className="h-2.5 w-2.5" />}
+                                {src === "visual_semantic" && (
+                                  <Eye className="h-2.5 w-2.5" />
+                                )}
                                 {meta.label}
                               </span>
                             );
                           })}
                           {hit.item.link_status === "dead_404" && (
-                            <span className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-500">
+                            <span className="rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
                               404 Archived
                             </span>
                           )}
                         </div>
                       </div>
+
+                      {isActive && (
+                        <CornerDownLeft className="mt-1 h-3.5 w-3.5 shrink-0 text-sky-500" />
+                      )}
                     </button>
                   </li>
                 );
@@ -292,12 +308,22 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
         </div>
 
         {/* Footer Hints */}
-        <div className="flex items-center justify-between border-t border-zinc-100 px-4 py-2 text-[11px] text-zinc-400 dark:border-zinc-800/80">
-          <div className="flex items-center gap-3">
-            <span>↑↓ Navigate</span>
-            <span>↵ Open Reader</span>
+        <div className="flex items-center justify-between border-t border-stone-100 bg-stone-50/50 px-5 py-2.5 text-[11px] text-stone-400 dark:border-white/[0.06] dark:bg-white/[0.015] dark:text-zinc-500">
+          <div className="flex items-center gap-4">
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-stone-200 px-1 font-mono text-[10px] dark:border-white/[0.1]">
+                ↑↓
+              </kbd>
+              Navigate
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-stone-200 px-1 font-mono text-[10px] dark:border-white/[0.1]">
+                ↵
+              </kbd>
+              Open Reader
+            </span>
           </div>
-          <span>RRF k=60 · Local ONNX</span>
+          <span className="font-mono text-[10.5px]">Local ONNX · Zero Cloud</span>
         </div>
       </div>
     </div>

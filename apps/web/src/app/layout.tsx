@@ -19,7 +19,7 @@ export default async function RootLayout({
 
   return (
     <html lang="en" className={isDark ? "dark" : ""} suppressHydrationWarning>
-      <body className="min-h-screen bg-zinc-50 text-zinc-900 antialiased transition-colors dark:bg-[#0A0B0E] dark:text-zinc-100">
+      <body className="rv-canvas-bg min-h-screen text-stone-900 antialiased selection:bg-sky-500/20 selection:text-sky-700 dark:text-zinc-100 dark:selection:bg-sky-400/25 dark:selection:text-sky-200">
         {children}
       </body>
     </html>

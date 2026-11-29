@@ -44,7 +44,7 @@ export function SetupForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        <label className="mb-1.5 block text-xs font-medium text-stone-600 dark:text-zinc-300">
           Admin Username
         </label>
         <input
@@ -53,12 +53,12 @@ export function SetupForm() {
           minLength={3}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          className="h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 text-sm text-stone-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/15 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-100 dark:focus:border-sky-400/60"
         />
       </div>
 
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        <label className="mb-1.5 block text-xs font-medium text-stone-600 dark:text-zinc-300">
           Password (min 8 chars · Argon2id)
         </label>
         <input
@@ -68,30 +68,30 @@ export function SetupForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••••••"
-          className="h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 text-sm text-stone-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/15 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-100 dark:focus:border-sky-400/60"
         />
       </div>
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-3">
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-sky-500/25 bg-sky-500/[0.05] p-3.5 transition hover:border-sky-500/40">
         <input
           type="checkbox"
           checked={loadDemo}
           onChange={(e) => setLoadDemo(e.target.checked)}
-          className="mt-0.5 rounded border-zinc-600 text-indigo-600"
+          className="mt-0.5 rounded border-stone-400 text-sky-600"
         />
-        <span className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
-          <span className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-300">
+        <span className="text-xs leading-relaxed text-stone-700 dark:text-zinc-300">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-300">
             <Sparkles className="h-3.5 w-3.5" />
             Load 80 bilingual EN/ZH demo items
           </span>
-          <span className="mt-0.5 block text-zinc-500 dark:text-zinc-400">
-            Dynamically synthesizes 14 OCR screenshots, 60 code/webpage notes, 6 archived 404 dead links, and 2 public share collections.
+          <span className="mt-0.5 block text-stone-500 dark:text-zinc-400">
+            Synthesizes 14 OCR screenshots, 60 code/webpage notes, 6 archived 404 links, and 2 public share collections.
           </span>
         </span>
       </label>
 
       {error && (
-        <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+        <p className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-400">
           {error}
         </p>
       )}
@@ -99,7 +99,7 @@ export function SetupForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
+        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-stone-900 text-sm font-medium text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
       >
         {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
         Initialize Local Vault

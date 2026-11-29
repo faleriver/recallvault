@@ -3,16 +3,17 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertCircle,
+  ArrowUpRight,
   Bookmark,
-  ExternalLink,
   FileCode2,
   Globe,
   Image as ImageIcon,
   Loader2,
   ScanText,
+  UploadCloud,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ItemSummary } from "@/lib/api-client";
 
 interface VirtualMasonryProps {
@@ -22,29 +23,55 @@ interface VirtualMasonryProps {
   onLoadMore: () => void;
 }
 
+const GAP = 16;
+
 function getColumnCount(width: number): number {
-  if (width >= 1280) return 4;
-  if (width >= 900) return 3;
-  if (width >= 560) return 2;
+  if (width >= 1420) return 5;
+  if (width >= 1120) return 4;
+  if (width >= 820) return 3;
+  if (width >= 520) return 2;
   return 1;
 }
 
-function estimateRowHeight(row: ItemSummary[], colWidth: number): number {
-  let maxCardH = 175;
-  for (const item of row) {
-    let h = 132; // text body + metadata padding
-    if (item.thumb_url) {
-      const ratio =
-        item.width && item.height && item.width > 0
-          ? Math.min(Math.max(item.height / item.width, 0.45), 1.35)
-          : 0.62;
-      h += Math.round(colWidth * ratio);
-    } else if (item.summary_snippet && item.summary_snippet.length > 90) {
-      h += 48;
-    }
-    if (h > maxCardH) maxCardH = h;
+function estimateCardHeight(item: ItemSummary | undefined, colWidth: number): number {
+  if (!item) return 180;
+  let h = 112;
+  if (item.thumb_url) {
+    const ratio =
+      item.width && item.height && item.width > 0
+        ? Math.min(Math.max(item.height / item.width, 0.45), 1.35)
+        : 0.62;
+    h += Math.min(Math.round(colWidth * ratio), 288);
+    if (item.ocr_text_preview) h += 36;
+  } else {
+    const snippetLen = (item.summary_snippet || "").length;
+    if (snippetLen > 120) h += 68;
+    else if (snippetLen > 40) h += 46;
+    if (item.original_url) h += 24;
   }
-  return maxCardH + 16;
+  return h;
+}
+
+function extractHostname(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./i, "");
+  } catch {
+    return null;
+  }
+}
+
+function formatShortDate(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  } catch {
+    return "";
+  }
+}
+
+function looksCodeHeavy(text: string): boolean {
+  return /```|=>|func |SELECT |CREATE |docker |kubectl|ECONNREFUSED|0x[0-9a-f]+/i.test(text);
 }
 
 export function VirtualMasonry({
@@ -54,58 +81,64 @@ export function VirtualMasonry({
   onLoadMore,
 }: VirtualMasonryProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [containerWidth, setContainerWidth] = useState(1080);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [innerWidth, setInnerWidth] = useState(1080);
 
   useEffect(() => {
-    const el = scrollRef.current;
+    const el = contentRef.current || scrollRef.current;
     if (!el) return;
-    const update = () => setContainerWidth(el.clientWidth || 1080);
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) setInnerWidth(w);
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const cols = getColumnCount(containerWidth);
-  const colWidth = Math.max(200, Math.floor((containerWidth - (cols - 1) * 16 - 32) / cols));
+  const cols = getColumnCount(innerWidth);
+  const colWidth = Math.max(180, (innerWidth - GAP * (cols - 1)) / cols);
 
-  const rows = useMemo(() => {
-    const out: ItemSummary[][] = [];
-    for (let i = 0; i < items.length; i += cols) {
-      out.push(items.slice(i, i + cols));
-    }
-    return out;
-  }, [items, cols]);
-
-  const rowVirtualizer = useVirtualizer({
-    count: hasMore ? rows.length + 1 : rows.length,
+  const virtualizer = useVirtualizer({
+    count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => {
-      if (index >= rows.length) return 64;
-      return estimateRowHeight(rows[index], colWidth);
-    },
-    overscan: 5,
+    estimateSize: (index) => estimateCardHeight(items[index], colWidth),
+    lanes: cols,
+    gap: GAP,
+    overscan: 8,
   });
 
-  const virtualRows = rowVirtualizer.getVirtualItems();
+  useEffect(() => {
+    virtualizer.measure();
+  }, [cols, colWidth, virtualizer]);
+
+  const virtualItems = virtualizer.getVirtualItems();
 
   useEffect(() => {
-    const last = virtualRows[virtualRows.length - 1];
+    const last = virtualItems[virtualItems.length - 1];
     if (!last) return;
-    if (last.index >= rows.length - 1 && hasMore && !loadingMore) {
+    if (last.index >= items.length - 6 && hasMore && !loadingMore) {
       onLoadMore();
     }
-  }, [virtualRows, rows.length, hasMore, loadingMore, onLoadMore]);
+  }, [virtualItems, items.length, hasMore, loadingMore, onLoadMore]);
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center p-12 text-center">
-        <div className="rounded-xl border border-dashed border-zinc-300 bg-white/60 px-10 py-12 dark:border-zinc-800 dark:bg-zinc-900/30">
-          <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
-            No fragments captured in this view yet
+      <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
+        <div className="rv-dot-grid max-w-md rounded-2xl border border-stone-200/90 bg-white/80 px-10 py-12 shadow-sm dark:border-white/[0.08] dark:bg-[#111218]/80">
+          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-400">
+            <UploadCloud className="h-5 w-5" />
+          </div>
+          <p className="text-sm font-semibold tracking-[-0.015em] text-stone-900 dark:text-zinc-100">
+            This view is quiet for now
           </p>
-          <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-            Press <kbd className="rounded border border-zinc-300 px-1.5 py-0.5 font-mono dark:border-zinc-700">Ctrl+V</kbd> to paste a screenshot or URL, or drag a folder anywhere onto this window.
+          <p className="mt-2 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
+            Press{" "}
+            <kbd className="rounded border border-stone-300 bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] text-stone-700 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-zinc-300">
+              Ctrl+V
+            </kbd>{" "}
+            anywhere to paste a screenshot or link, or drop a folder straight onto this canvas.
           </p>
         </div>
       </div>
@@ -113,57 +146,64 @@ export function VirtualMasonry({
   }
 
   return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
-      <div
-        className="relative w-full"
-        style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
-      >
-        {virtualRows.map((vRow) => {
-          const isLoaderRow = vRow.index >= rows.length;
-          return (
-            <div
-              key={vRow.key}
-              data-index={vRow.index}
-              ref={rowVirtualizer.measureElement}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                transform: `translateY(${vRow.start}px)`,
-              }}
-              className="pb-4"
-            >
-              {isLoaderRow ? (
-                <div className="flex items-center justify-center py-4 text-xs text-zinc-500">
-                  {loadingMore ? (
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Loading more fragments...
-                    </span>
-                  ) : (
-                    <span>End of vault</span>
-                  )}
-                </div>
-              ) : (
-                <div
-                  className="grid gap-4"
-                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-                >
-                  {rows[vRow.index].map((item) => (
-                    <FragmentCard key={item.id} item={item} />
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+    <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+      <div ref={contentRef} className="mx-auto w-full max-w-[1680px]">
+        <div
+          className="relative w-full"
+          style={{ height: `${virtualizer.getTotalSize()}px` }}
+        >
+          {virtualItems.map((vItem) => {
+            const item = items[vItem.index];
+            if (!item) return null;
+            return (
+              <div
+                key={item.id}
+                data-index={vItem.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: `${vItem.lane * (colWidth + GAP)}px`,
+                  width: `${colWidth}px`,
+                  transform: `translateY(${vItem.start}px)`,
+                }}
+              >
+                <FragmentCard item={item} />
+              </div>
+            );
+          })}
+        </div>
+
+        {(hasMore || loadingMore) && (
+          <div className="flex items-center justify-center py-8 text-xs text-stone-400 dark:text-zinc-500">
+            {loadingMore ? (
+              <span className="inline-flex items-center gap-2 rounded-full border border-stone-200/80 bg-white/80 px-3.5 py-1.5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+                Loading more fragments...
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onLoadMore}
+                className="rounded-full border border-stone-200/90 bg-white/80 px-4 py-1.5 text-xs font-medium text-stone-600 transition hover:border-stone-300 hover:text-stone-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:border-white/[0.15] dark:hover:text-zinc-200"
+              >
+                Load more
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 function FragmentCard({ item }: { item: ItemSummary }) {
+  const hostname = extractHostname(item.original_url);
+  const isScreenshot = Boolean(item.thumb_url);
+  const isNote = !isScreenshot && !item.original_url;
+  const snippet = (item.summary_snippet || item.ocr_text_preview || "").trim();
+  const isCode = !isScreenshot && looksCodeHeavy(snippet);
+
   const aspectStyle =
     item.width && item.height && item.width > 0
       ? { aspectRatio: `${item.width} / ${item.height}` }
@@ -172,90 +212,118 @@ function FragmentCard({ item }: { item: ItemSummary }) {
   return (
     <Link
       href={`/items/${item.id}`}
-      className="group flex flex-col overflow-hidden rounded-xl border border-zinc-200/90 bg-white transition hover:border-indigo-400/70 hover:shadow-md dark:border-zinc-800/90 dark:bg-[#111318] dark:hover:border-indigo-500/50"
+      className={`group relative flex flex-col overflow-hidden rounded-2xl border transition-all duration-200 hover:-translate-y-0.5 ${
+        isNote
+          ? "border-stone-200/90 bg-white/95 shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-stone-300 hover:shadow-[0_14px_30px_-14px_rgba(28,25,23,0.14)] dark:border-white/[0.07] dark:bg-[#111218] dark:hover:border-white/[0.16] dark:hover:shadow-[0_16px_36px_-14px_rgba(0,0,0,0.75)]"
+          : "border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-stone-300 hover:shadow-[0_14px_30px_-14px_rgba(28,25,23,0.14)] dark:border-white/[0.07] dark:bg-[#111218] dark:hover:border-white/[0.16] dark:hover:shadow-[0_16px_36px_-14px_rgba(0,0,0,0.75)]"
+      }`}
     >
-      {item.thumb_url && (
+      {/* Screenshot Edge-to-Edge Media Stage */}
+      {isScreenshot && item.thumb_url && (
         <div
           style={aspectStyle}
-          className="relative max-h-60 w-full overflow-hidden border-b border-zinc-100 bg-zinc-900 dark:border-zinc-800/80"
+          className="relative max-h-72 w-full overflow-hidden bg-zinc-950"
         >
           <img
             src={item.thumb_url}
             alt={item.title}
             loading="lazy"
-            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+            className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.03]"
           />
+          {/* Subtle inner bottom scrim */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
+
+          {/* Floating Glass Status Badges */}
           {item.ingest_status !== "ready" && (
-            <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-zinc-950/80 px-2 py-0.5 text-[10px] font-medium text-amber-300 backdrop-blur">
+            <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-zinc-950/80 px-2.5 py-0.5 text-[10px] font-medium text-amber-300 backdrop-blur-md">
               <Loader2 className="h-2.5 w-2.5 animate-spin" />
-              {item.ingest_status === "failed" ? "Failed" : "Processing"}
+              {item.ingest_status === "failed" ? "Failed" : "Indexing"}
+            </span>
+          )}
+
+          {item.ocr_text_preview && (
+            <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-zinc-950/75 px-2 py-0.5 text-[10px] font-medium text-emerald-300 backdrop-blur-md">
+              <ScanText className="h-2.5 w-2.5" />
+              OCR
             </span>
           )}
         </div>
       )}
 
-      <div className="flex flex-1 flex-col p-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-zinc-900 group-hover:text-indigo-500 dark:text-zinc-100 dark:group-hover:text-indigo-300">
-            {item.title}
-          </h3>
-          {item.original_url && (
-            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 opacity-0 transition group-hover:opacity-100" />
-          )}
-        </div>
+      {/* Card Content Body */}
+      <div className="flex flex-col p-4">
+        {/* Top Metadata Strip for Webpages / Bookmarks / Notes */}
+        {!isScreenshot && (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            {hostname ? (
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-stone-500 dark:text-zinc-400">
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-md bg-stone-100 text-stone-500 dark:bg-white/[0.06] dark:text-zinc-400">
+                  {item.kind === "bookmark" ? (
+                    <Bookmark className="h-2.5 w-2.5" />
+                  ) : (
+                    <Globe className="h-2.5 w-2.5" />
+                  )}
+                </span>
+                <span className="truncate">{hostname}</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400 dark:text-zinc-500">
+                <FileCode2 className="h-3 w-3 text-sky-500/80" />
+                <span className="capitalize">{item.kind}</span>
+              </span>
+            )}
 
-        {(item.summary_snippet || item.ocr_text_preview) && (
-          <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            {item.summary_snippet || item.ocr_text_preview}
+            {item.link_status === "dead_404" ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                <AlertCircle className="h-2.5 w-2.5" />
+                404 Archived
+              </span>
+            ) : item.ingest_status !== "ready" ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
+                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                {item.ingest_status}
+              </span>
+            ) : (
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-stone-300 opacity-0 transition duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-sky-500 group-hover:opacity-100 dark:text-zinc-600 dark:group-hover:text-sky-400" />
+            )}
+          </div>
+        )}
+
+        {/* Title */}
+        <h3
+          className={`font-semibold tracking-[-0.015em] text-stone-900 transition-colors group-hover:text-sky-600 dark:text-zinc-100 dark:group-hover:text-sky-300 ${
+            isScreenshot
+              ? "line-clamp-1 text-[13.5px] leading-snug"
+              : "line-clamp-2 text-[14px] leading-[1.4]"
+          }`}
+        >
+          {item.title}
+        </h3>
+
+        {/* Snippet / OCR Preview */}
+        {snippet && (
+          <p
+            className={`mt-2 leading-relaxed ${
+              isScreenshot
+                ? "line-clamp-2 text-[12px] text-stone-500 dark:text-zinc-400"
+                : isCode
+                  ? "line-clamp-3 rounded-lg border border-stone-200/70 bg-stone-50/90 px-2.5 py-2 font-mono text-[11px] text-stone-600 dark:border-white/[0.06] dark:bg-black/30 dark:text-zinc-400"
+                  : "line-clamp-3 text-[12.5px] text-stone-500 dark:text-zinc-400"
+            }`}
+          >
+            {snippet}
           </p>
         )}
 
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-          <KindBadge kind={item.kind} />
-
-          {item.ingest_status !== "ready" && !item.thumb_url && (
-            <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
-              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-              {item.ingest_status}
-            </span>
-          )}
-
-          {item.ocr_text_preview && (
-            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-300">
-              <ScanText className="h-2.5 w-2.5" />
-              OCR
-            </span>
-          )}
-
-          {item.link_status === "dead_404" && (
-            <span className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-300">
-              <AlertCircle className="h-2.5 w-2.5" />
-              404 Dead Link
-            </span>
-          )}
-
-          <span className="ml-auto font-mono text-[10px] text-zinc-400">
-            {new Date(item.created_at).toLocaleDateString()}
+        {/* Understated Footer */}
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-2.5 text-[11px] text-stone-400 dark:border-white/[0.05] dark:text-zinc-500">
+          <span className="inline-flex items-center gap-1.5 capitalize">
+            {isScreenshot && <ImageIcon className="h-3 w-3 opacity-75" />}
+            {item.kind}
           </span>
+          <span className="font-mono text-[10.5px]">{formatShortDate(item.created_at)}</span>
         </div>
       </div>
     </Link>
-  );
-}
-
-function KindBadge({ kind }: { kind: ItemSummary["kind"] }) {
-  const styles: Record<string, { label: string; icon: React.ReactNode }> = {
-    screenshot: { label: "Screenshot", icon: <ImageIcon className="h-2.5 w-2.5" /> },
-    webpage: { label: "Webpage", icon: <Globe className="h-2.5 w-2.5" /> },
-    bookmark: { label: "Bookmark", icon: <Bookmark className="h-2.5 w-2.5" /> },
-    note: { label: "Note", icon: <FileCode2 className="h-2.5 w-2.5" /> },
-    pdf: { label: "PDF", icon: <FileCode2 className="h-2.5 w-2.5" /> },
-  };
-  const info = styles[kind] || { label: kind, icon: null };
-  return (
-    <span className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-      {info.icon}
-      {info.label}
-    </span>
   );
 }

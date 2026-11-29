@@ -85,36 +85,42 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
   return (
     <div className="space-y-6">
       {/* PAT Token Management */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111318]">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-indigo-400" />
-          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Personal Access Tokens (`rv_pat_`)
-          </h2>
+      <section className="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:border-white/[0.08] dark:bg-[#111218]">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <KeyRound className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold tracking-[-0.015em] text-stone-900 dark:text-zinc-100">
+              Personal Access Tokens (<code className="font-mono text-xs">rv_pat_</code>)
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-zinc-400">
+              For <code className="font-mono">recall-agent</code> and the Manifest V3 browser extension. Stored strictly as SHA-256 hashes.
+            </p>
+          </div>
         </div>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Used by <code className="font-mono">recall-agent</code> (pure-Go screenshot watcher) and the Manifest V3 browser extension. Only SHA-256 hashes are stored in PostgreSQL.
-        </p>
 
         {isDemo ? (
-          <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-300">
-            PAT creation & admin password changes are disabled in public <code className="font-mono">DEMO_MODE</code>.
+          <div className="mt-5 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] p-3.5 text-xs text-amber-700 dark:text-amber-300">
+            PAT creation &amp; admin password changes are disabled in public <code className="font-mono">DEMO_MODE</code>.
           </div>
         ) : (
-          <form onSubmit={handleCreateToken} className="mt-4 flex flex-wrap items-end gap-3">
+          <form onSubmit={handleCreateToken} className="mt-5 flex flex-wrap items-end gap-3">
             <div className="min-w-48 flex-1">
-              <label className="mb-1 block text-xs text-zinc-500">Token Name</label>
+              <label className="mb-1.5 block text-xs font-medium text-stone-500 dark:text-zinc-400">
+                Token Name
+              </label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. MacBook recall-agent / Chrome Ext"
-                className="h-9 w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                placeholder="e.g. MacBook recall-agent / Chrome Clipper"
+                className="h-9 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 text-xs text-stone-900 outline-none transition focus:border-sky-500 focus:bg-white dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-100 dark:focus:border-sky-400/60"
               />
             </div>
 
-            <div className="flex items-center gap-3 pb-2 text-xs text-zinc-600 dark:text-zinc-300">
+            <div className="flex items-center gap-3 pb-2 text-xs text-stone-600 dark:text-zinc-300">
               <label className="inline-flex items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -136,7 +142,7 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-stone-900 px-4 text-xs font-medium text-white transition hover:bg-stone-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
             >
               {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Generate Token
@@ -144,17 +150,15 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
           </form>
         )}
 
-        {error && (
-          <p className="mt-3 text-xs text-rose-500">{error}</p>
-        )}
+        {error && <p className="mt-3 text-xs text-rose-500">{error}</p>}
 
         {newlyCreated && (
-          <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+          <div className="mt-5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] p-4">
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
               Copy this token now — it will never be displayed again:
             </p>
-            <div className="mt-2 flex items-center gap-2">
-              <code className="flex-1 overflow-x-auto rounded bg-zinc-950 px-3 py-2 font-mono text-xs text-emerald-300">
+            <div className="mt-2.5 flex items-center gap-2">
+              <code className="flex-1 overflow-x-auto rounded-lg bg-zinc-950 px-3 py-2 font-mono text-xs text-emerald-300">
                 {newlyCreated}
               </code>
               <button
@@ -164,7 +168,7 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
                 }}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-emerald-500/40 px-2.5 text-xs text-emerald-600 dark:text-emerald-300"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copied ? "Copied" : "Copy"}
@@ -173,22 +177,24 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
           </div>
         )}
 
-        <div className="mt-5 divide-y divide-zinc-200 border-t border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <div className="mt-6 divide-y divide-stone-100 border-t border-stone-100 dark:divide-white/[0.06] dark:border-white/[0.06]">
           {tokens.length === 0 ? (
-            <p className="py-4 text-xs text-zinc-500">No personal access tokens minted yet.</p>
+            <p className="py-5 text-xs text-stone-400 dark:text-zinc-500">
+              No personal access tokens minted yet.
+            </p>
           ) : (
             tokens.map((tok) => (
-              <div key={tok.id} className="flex items-center justify-between py-3 text-xs">
+              <div key={tok.id} className="flex items-center justify-between py-3.5 text-xs">
                 <div>
-                  <p className="font-medium text-zinc-900 dark:text-zinc-100">
-                    {tok.name}{" "}
+                  <p className="font-medium text-stone-900 dark:text-zinc-100">
+                    {tok.name}
                     {tok.revoked_at && (
-                      <span className="ml-2 rounded bg-rose-500/10 px-1.5 py-0.5 text-[10px] text-rose-500">
+                      <span className="ml-2 rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-500">
                         Revoked
                       </span>
                     )}
                   </p>
-                  <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                  <p className="mt-0.5 font-mono text-[11px] text-stone-400 dark:text-zinc-500">
                     {tok.token_prefix}•••••••• · scopes: {tok.scopes.join(", ")}
                   </p>
                 </div>
@@ -196,7 +202,7 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
                   <button
                     type="button"
                     onClick={() => handleRevoke(tok.id)}
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-300 px-2.5 py-1 text-xs text-rose-500 hover:bg-rose-500/10 dark:border-zinc-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/25 px-2.5 py-1 text-xs text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
                   >
                     <Trash2 className="h-3 w-3" />
                     Revoke
@@ -209,22 +215,26 @@ export function SettingsClient({ isDemo, initialTokens }: SettingsClientProps) {
       </section>
 
       {/* Bilingual Demo Sandbox Loader */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111318]">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-violet-400" />
-          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            80-Item Bilingual EN/ZH Demo Dataset
-          </h2>
+      <section className="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:border-white/[0.08] dark:bg-[#111218]">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold tracking-[-0.015em] text-stone-900 dark:text-zinc-100">
+              80-Item Bilingual EN/ZH Demo Dataset
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-zinc-400">
+              Idempotently generates 14 crisp OCR screenshots, 60 technical notes/webpages, 6 archived 404 dead links, and 2 public share collections.
+            </p>
+          </div>
         </div>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Idempotently generates 14 crisp OCR screenshots, 60 technical webpages/notes with fenced code blocks, 6 archived 404 dead links, and 2 public share collections.
-        </p>
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <button
             type="button"
             disabled={seeding}
             onClick={handleLoadDemo}
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-4 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 disabled:opacity-60 dark:text-indigo-300"
+            className="inline-flex h-9 items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 text-xs font-medium text-sky-700 transition hover:bg-sky-500/20 disabled:opacity-60 dark:text-sky-300"
           >
             {seeding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Load / Refresh 80 Bilingual Demo Items

@@ -12,18 +12,74 @@ html.dark {
 
 body {
   font-family:
-    -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC",
-    "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle obsidian starlight glow & archival paper surface */
+.rv-canvas-bg {
+  background-color: #f7f6f2;
+  background-image: radial-gradient(
+    ellipse 85% 45% at 50% -15%,
+    rgba(14, 165, 233, 0.055),
+    transparent 65%
+  );
+}
+
+html.dark .rv-canvas-bg {
+  background-color: #08090c;
+  background-image: radial-gradient(
+    ellipse 80% 42% at 50% -12%,
+    rgba(56, 189, 248, 0.075),
+    transparent 65%
+  );
+}
+
+/* Faint archival dot pattern for auth & note cards */
+.rv-dot-grid {
+  background-image: radial-gradient(rgba(120, 113, 108, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+html.dark .rv-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Modal & popover gentle entrance */
+@keyframes rvModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rv-modal-in {
+  animation: rvModalIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Hide scrollbars cleanly on horizontal topic pill rails */
+.rv-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.rv-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Shiki dual-theme switching strictly via CSS (0 KB client JS) */
 .rv-shiki-block pre.shiki {
   margin: 0;
-  padding: 1rem 1.125rem;
+  padding: 1rem 1.25rem;
   font-size: 0.8125rem;
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-x: auto;
   background-color: var(--shiki-light-bg) !important;
 }
@@ -40,10 +96,10 @@ html.dark .rv-shiki-block pre.shiki span {
   color: var(--shiki-dark) !important;
 }
 
-/* Subtle custom scrollbars */
+/* Subtle refined scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -51,10 +107,18 @@ html.dark .rv-shiki-block pre.shiki span {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.35);
+  background: rgba(120, 113, 108, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.55);
+  background: rgba(120, 113, 108, 0.5);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }

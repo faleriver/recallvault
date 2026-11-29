@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   Bookmark,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FolderOpen,
   Globe,
   Image as ImageIcon,
@@ -11,6 +13,7 @@ import {
   Link2,
   Loader2,
   LogOut,
+  Menu,
   Plus,
   RefreshCw,
   Search,
@@ -18,6 +21,7 @@ import {
   Share2,
   Sparkles,
   Upload,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,6 +39,7 @@ import {
   directUploadFiles,
   type UploadProgress,
 } from "@/lib/direct-upload";
+import { BrandMark } from "./BrandMark";
 import { CommandSearch } from "./CommandSearch";
 import { ThemeToggle } from "./ThemeToggle";
 import { VirtualMasonry } from "./VirtualMasonry";
@@ -128,6 +133,8 @@ export function VaultWorkspace({
   const [filter, setFilter] = useState<ActiveFilter>({ type: "all" });
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [showAllClusters, setShowAllClusters] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
@@ -140,7 +147,7 @@ export function VaultWorkspace({
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 4500);
+    }, 4200);
   }, []);
 
   const fetchFeed = useCallback(
@@ -169,6 +176,7 @@ export function VaultWorkspace({
 
   const handleFilterChange = (next: ActiveFilter) => {
     setFilter(next);
+    setMobileNavOpen(false);
     void fetchFeed(next, null, false);
   };
 
@@ -273,7 +281,7 @@ export function VaultWorkspace({
           },
         });
         showToast(
-          `Uploaded ${summary.uploaded} · Instant dedup skipped ${summary.deduplicated}${
+          `Uploaded ${summary.uploaded} · 0B Dedup skipped ${summary.deduplicated}${
             summary.failed > 0 ? ` · Failed ${summary.failed}` : ""
           }`,
         );
@@ -313,11 +321,11 @@ export function VaultWorkspace({
       const text = e.clipboardData?.getData("text/plain")?.trim() || "";
       if (/^https?:\/\/\S+$/i.test(text)) {
         e.preventDefault();
-        showToast(`Capturing ${text}...`);
+        showToast(`Archiving ${text}...`);
         try {
           const item = await directIngestUrl(text);
           setItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
-          showToast(`Archived webpage: ${item.title}`);
+          showToast(`Archived snapshot: ${item.title}`);
         } catch (err) {
           showToast(err instanceof Error ? err.message : "URL capture failed");
         }
@@ -354,7 +362,7 @@ export function VaultWorkspace({
     try {
       const res = await directImportBookmarks(file);
       showToast(
-        `Imported ${res.queued} bookmarks (${res.deduplicated} skipped duplicates, ${res.total_parsed} parsed)`,
+        `Imported ${res.queued} bookmarks (${res.deduplicated} deduped · ${res.total_parsed} parsed)`,
       );
       void fetchFeed(filter, null, false);
     } catch (err) {
@@ -375,7 +383,7 @@ export function VaultWorkspace({
         showToast(`HDBSCAN discovered ${next.length} auto-topics`);
       } else if (res.status === 429) {
         const retry = res.headers.get("Retry-After") || "60";
-        showToast(`Demo cooldown active — try re-clustering again in ${retry}s`);
+        showToast(`Demo cooldown active — try again in ${retry}s`);
       } else if (res.status === 409) {
         showToast("Auto-clustering is already running in background");
       } else {
@@ -392,9 +400,214 @@ export function VaultWorkspace({
     router.refresh();
   };
 
+  const visibleSidebarClusters = showAllClusters ? clusters : clusters.slice(0, 8);
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col">
+      {/* Brand Header */}
+      <div className="flex h-15 items-center justify-between px-4">
+        <div className="flex items-center gap-2.5">
+          <BrandMark size={28} />
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-semibold tracking-[-0.02em] text-stone-900 dark:text-zinc-100">
+              RecallVault
+            </p>
+            <div className="flex items-center gap-1.5 text-[10.5px] text-stone-500 dark:text-zinc-500">
+              <span
+                title={sseConnected ? "Live Go SSE connected" : "Reconnecting SSE..."}
+                className={`h-1.5 w-1.5 rounded-full ${
+                  sseConnected ? "bg-emerald-500" : "bg-amber-400 animate-pulse"
+                }`}
+              />
+              <span className="truncate">{isDemo ? "Public Sandbox" : username}</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/70 md:hidden dark:text-zinc-400 dark:hover:bg-white/[0.06]"
+            aria-label="Close sidebar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Cmd+K Search Pill */}
+      <div className="px-3.5 pb-3">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setSearchOpen(true);
+          }}
+          className="flex w-full items-center justify-between rounded-xl border border-stone-200/90 bg-white/90 px-3 py-2 text-xs text-stone-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-sky-400/60 hover:text-stone-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:border-white/[0.16] dark:hover:bg-white/[0.05] dark:hover:text-zinc-200"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Search className="h-3.5 w-3.5 text-stone-400 dark:text-zinc-500" />
+            Quick Search...
+          </span>
+          <kbd className="rounded-md border border-stone-200 bg-stone-50 px-1.5 py-0.5 font-mono text-[10px] text-stone-400 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-zinc-500">
+            ⌘K
+          </kbd>
+        </button>
+      </div>
+
+      {/* Navigation Sections */}
+      <nav className="flex-1 space-y-6 overflow-y-auto px-3 pb-5 text-xs">
+        <div className="space-y-0.5">
+          <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-stone-400 dark:text-zinc-500">
+            Library
+          </p>
+          <SidebarItem
+            active={filter.type === "all"}
+            onClick={() => handleFilterChange({ type: "all" })}
+            icon={<Layers className="h-3.5 w-3.5" />}
+            label="All Fragments"
+          />
+          <SidebarItem
+            active={filter.type === "kind" && filter.kind === "screenshot"}
+            onClick={() => handleFilterChange({ type: "kind", kind: "screenshot" })}
+            icon={<ImageIcon className="h-3.5 w-3.5" />}
+            label="Screenshots"
+          />
+          <SidebarItem
+            active={filter.type === "kind" && filter.kind === "webpage"}
+            onClick={() => handleFilterChange({ type: "kind", kind: "webpage" })}
+            icon={<Globe className="h-3.5 w-3.5" />}
+            label="Webpages"
+          />
+          <SidebarItem
+            active={filter.type === "kind" && filter.kind === "bookmark"}
+            onClick={() => handleFilterChange({ type: "kind", kind: "bookmark" })}
+            icon={<Bookmark className="h-3.5 w-3.5" />}
+            label="Bookmarks"
+          />
+          <SidebarItem
+            active={filter.type === "dead_404"}
+            onClick={() => handleFilterChange({ type: "dead_404" })}
+            icon={<AlertTriangle className="h-3.5 w-3.5 text-rose-500" />}
+            label="Dead Links (404)"
+          />
+        </div>
+
+        {/* Auto-Topics (HDBSCAN) */}
+        <div className="space-y-0.5">
+          <div className="flex items-center justify-between px-2.5 pb-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-stone-400 dark:text-zinc-500">
+              Auto Topics
+            </p>
+            <button
+              type="button"
+              onClick={handleRecluster}
+              disabled={reclustering}
+              title="Re-run HDBSCAN auto-clustering"
+              className="rounded-md p-1 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-800 dark:text-zinc-500 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+            >
+              <RefreshCw className={`h-3 w-3 ${reclustering ? "animate-spin text-sky-500" : ""}`} />
+            </button>
+          </div>
+          {clusters.length === 0 ? (
+            <p className="px-2.5 py-1 text-[11px] leading-relaxed text-stone-400 dark:text-zinc-500">
+              Topics appear automatically once embeddings complete.
+            </p>
+          ) : (
+            <>
+              {visibleSidebarClusters.map((c) => (
+                <SidebarItem
+                  key={c.id}
+                  active={filter.type === "cluster" && filter.clusterId === c.id}
+                  onClick={() =>
+                    handleFilterChange({ type: "cluster", clusterId: c.id, label: c.label })
+                  }
+                  icon={<Sparkles className="h-3.5 w-3.5 text-amber-500/85 dark:text-amber-400/85" />}
+                  label={c.label}
+                  count={c.item_count}
+                />
+              ))}
+              {clusters.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllClusters((v) => !v)}
+                  className="mt-1 flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-stone-400 transition hover:text-stone-700 dark:text-zinc-500 dark:hover:text-zinc-300"
+                >
+                  {showAllClusters ? (
+                    <>
+                      <ChevronUp className="h-3 w-3" />
+                      Show fewer
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3 w-3" />
+                      Show all {clusters.length} topics
+                    </>
+                  )}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Public Collections */}
+        <div className="space-y-0.5">
+          <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-stone-400 dark:text-zinc-500">
+            Shared Collections
+          </p>
+          {collections.length === 0 ? (
+            <p className="px-2.5 py-1 text-[11px] text-stone-400 dark:text-zinc-500">
+              No public collections yet
+            </p>
+          ) : (
+            collections.map((col) => (
+              <Link
+                key={col.id}
+                href={col.share_slug ? `/share/${col.share_slug}` : "#"}
+                className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-stone-600 transition hover:bg-stone-200/60 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-white/[0.05] dark:hover:text-zinc-100"
+              >
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <Share2 className="h-3.5 w-3.5 shrink-0 text-sky-500/80" />
+                  <span className="truncate">{col.title}</span>
+                </span>
+                <span className="font-mono text-[10px] text-stone-400 dark:text-zinc-500">
+                  {col.item_count}
+                </span>
+              </Link>
+            ))
+          )}
+        </div>
+      </nav>
+
+      {/* Bottom Settings & Logout */}
+      <div className="border-t border-stone-200/80 p-3 dark:border-white/[0.06]">
+        <div className="flex items-center justify-between gap-1">
+          <Link
+            href="/settings"
+            className="inline-flex flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 transition hover:bg-stone-200/60 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-white/[0.05] dark:hover:text-zinc-100"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            Settings &amp; PATs
+          </Link>
+          {!isDemo && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out"
+              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-rose-500/10 hover:text-rose-500 dark:text-zinc-500 dark:hover:text-rose-400"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div
-      className="relative flex h-screen w-full overflow-hidden bg-zinc-50 dark:bg-[#0A0B0E]"
+      className="rv-canvas-bg relative flex h-screen w-full overflow-hidden"
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragging) setDragging(true);
@@ -409,223 +622,136 @@ export function VaultWorkspace({
         await handleUploadFiles(files);
       }}
     >
-      {/* Drag & Drop Fullscreen Overlay */}
+      {/* Fullscreen Drag & Drop Overlay */}
       {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-indigo-950/50 backdrop-blur-xs">
-          <div className="rounded-2xl border-2 border-dashed border-indigo-400 bg-zinc-950/90 px-12 py-10 text-center shadow-2xl">
-            <Upload className="mx-auto h-10 w-10 text-indigo-400" />
-            <p className="mt-3 text-base font-semibold text-white">
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-sm">
+          <div className="rv-modal-in rounded-2xl border border-dashed border-sky-400/70 bg-[#111218]/95 px-12 py-10 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
+              <Upload className="h-6 w-6" />
+            </div>
+            <p className="mt-4 text-base font-semibold tracking-[-0.015em] text-white">
               Drop screenshots or folders anywhere
             </p>
-            <p className="mt-1 text-xs text-zinc-400">
-              Web Worker SHA-256 instant dedup · 4-way parallel direct upload to Go
+            <p className="mt-1.5 text-xs text-zinc-400">
+              Web Worker SHA-256 instant dedup · 4-way direct stream to Go
             </p>
           </div>
         </div>
       )}
 
-      {/* Left Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-zinc-200 bg-white/80 dark:border-zinc-800/80 dark:bg-[#0E1015] md:flex">
-        <div className="flex h-14 items-center justify-between border-b border-zinc-200 px-4 dark:border-zinc-800/80">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">
-              R
-            </div>
-            <div>
-              <p className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                RecallVault
-              </p>
-              <p className="text-[10px] text-zinc-500">
-                {isDemo ? "Public Demo Sandbox" : username}
-              </p>
-            </div>
-          </div>
-          <ThemeToggle />
+      {/* Mobile Slide-Over Sidebar */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 flex md:hidden"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMobileNavOpen(false);
+          }}
+        >
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setMobileNavOpen(false)} />
+          <aside className="relative z-50 h-full w-64 border-r border-stone-200/80 bg-[#F2F0EB] shadow-2xl dark:border-white/[0.07] dark:bg-[#0C0D12]">
+            {sidebarContent}
+          </aside>
         </div>
+      )}
 
-        <div className="p-3">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="flex w-full items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500 transition hover:border-indigo-400 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400 dark:hover:border-indigo-500/50 dark:hover:text-zinc-200"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Search className="h-3.5 w-3.5" />
-              Search vault...
-            </span>
-            <kbd className="rounded border border-zinc-300 px-1.5 py-0.5 font-mono text-[10px] dark:border-zinc-700">
-              ⌘K
-            </kbd>
-          </button>
-        </div>
-
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4 text-xs">
-          <div className="space-y-0.5">
-            <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-              Library
-            </p>
-            <SidebarItem
-              active={filter.type === "all"}
-              onClick={() => handleFilterChange({ type: "all" })}
-              icon={<Layers className="h-3.5 w-3.5" />}
-              label="All Fragments"
-            />
-            <SidebarItem
-              active={filter.type === "kind" && filter.kind === "screenshot"}
-              onClick={() => handleFilterChange({ type: "kind", kind: "screenshot" })}
-              icon={<ImageIcon className="h-3.5 w-3.5" />}
-              label="Screenshots"
-            />
-            <SidebarItem
-              active={filter.type === "kind" && filter.kind === "webpage"}
-              onClick={() => handleFilterChange({ type: "kind", kind: "webpage" })}
-              icon={<Globe className="h-3.5 w-3.5" />}
-              label="Webpages"
-            />
-            <SidebarItem
-              active={filter.type === "kind" && filter.kind === "bookmark"}
-              onClick={() => handleFilterChange({ type: "kind", kind: "bookmark" })}
-              icon={<Bookmark className="h-3.5 w-3.5" />}
-              label="Bookmarks"
-            />
-            <SidebarItem
-              active={filter.type === "dead_404"}
-              onClick={() => handleFilterChange({ type: "dead_404" })}
-              icon={<AlertTriangle className="h-3.5 w-3.5 text-rose-500" />}
-              label="Dead Links (404)"
-            />
-          </div>
-
-          <div className="space-y-0.5">
-            <div className="flex items-center justify-between px-2 pb-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                Auto Clusters
-              </p>
-              <button
-                type="button"
-                onClick={handleRecluster}
-                disabled={reclustering}
-                title="Re-run HDBSCAN auto-clustering"
-                className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-              >
-                <RefreshCw className={`h-3 w-3 ${reclustering ? "animate-spin" : ""}`} />
-              </button>
-            </div>
-            {clusters.length === 0 ? (
-              <p className="px-2 py-1 text-[11px] text-zinc-500">
-                Click refresh after embeddings complete
-              </p>
-            ) : (
-              clusters.map((c) => (
-                <SidebarItem
-                  key={c.id}
-                  active={filter.type === "cluster" && filter.clusterId === c.id}
-                  onClick={() =>
-                    handleFilterChange({ type: "cluster", clusterId: c.id, label: c.label })
-                  }
-                  icon={<Sparkles className="h-3.5 w-3.5 text-indigo-400" />}
-                  label={c.label}
-                  count={c.item_count}
-                />
-              ))
-            )}
-          </div>
-
-          <div className="space-y-0.5">
-            <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-              Public Collections
-            </p>
-            {collections.length === 0 ? (
-              <p className="px-2 py-1 text-[11px] text-zinc-500">No shared collections yet</p>
-            ) : (
-              collections.map((col) => (
-                <Link
-                  key={col.id}
-                  href={col.share_slug ? `/share/${col.share_slug}` : "#"}
-                  className="flex items-center justify-between rounded-md px-2 py-1.5 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100"
-                >
-                  <span className="inline-flex min-w-0 items-center gap-2">
-                    <Share2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
-                    <span className="truncate">{col.title}</span>
-                  </span>
-                  <span className="font-mono text-[10px] text-zinc-400">{col.item_count}</span>
-                </Link>
-              ))
-            )}
-          </div>
-        </nav>
-
-        <div className="border-t border-zinc-200 p-3 dark:border-zinc-800/80">
-          <div className="flex items-center justify-between">
-            <Link
-              href="/settings"
-              className="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              Settings & PATs
-            </Link>
-            {!isDemo && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Sign out"
-                className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-rose-500 dark:hover:bg-zinc-800"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden w-[252px] shrink-0 border-r border-stone-200/80 bg-[#F2F0EB]/85 backdrop-blur-xl md:flex md:flex-col dark:border-white/[0.06] dark:bg-[#0C0D12]/90">
+        {sidebarContent}
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Content Stage */}
       <main className="flex min-w-0 flex-1 flex-col">
         {isDemo && (
-          <div className="flex items-center justify-between border-b border-indigo-500/20 bg-indigo-500/10 px-4 py-1.5 text-xs text-indigo-700 dark:text-indigo-200">
+          <div className="flex items-center justify-between border-b border-sky-500/15 bg-sky-500/[0.06] px-5 py-1.5 text-[11.5px] text-sky-800 dark:text-sky-200/90">
             <span>
-              <strong>Public Demo Sandbox</strong> — Try <kbd className="rounded border border-indigo-400/40 px-1 font-mono text-[10px]">⌘K</kbd> bilingual search or paste a screenshot; seeded demo items are protected.
+              <strong className="font-semibold">Public Demo Sandbox</strong> — Press{" "}
+              <kbd className="rounded border border-sky-500/30 px-1 font-mono text-[10px]">
+                ⌘K
+              </kbd>{" "}
+              for bilingual hybrid search or paste a screenshot; seeded demo assets are protected.
             </span>
-            <Link href="/settings" className="underline underline-offset-2 hover:text-indigo-400">
-              Inspect Architecture
+            <Link
+              href="/settings"
+              className="shrink-0 font-medium underline decoration-sky-500/40 underline-offset-4 hover:text-sky-500"
+            >
+              Settings
             </Link>
           </div>
         )}
 
-        {/* Top Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-zinc-800/80 dark:bg-[#0E1015]/80">
-          <form onSubmit={handleCaptureUrlSubmit} className="flex max-w-md flex-1 items-center gap-2">
-            <div className="relative flex-1">
-              <Link2 className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="url"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Paste URL to archive anti-rot snapshot..."
-                className="h-8 w-full rounded-md border border-zinc-200 bg-zinc-50 pr-3 pl-8 text-xs text-zinc-900 placeholder-zinc-400 outline-none transition focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-              />
-            </div>
+        {/* Unified Clean Top Bar */}
+        <header className="flex h-15 shrink-0 items-center justify-between gap-3 border-b border-stone-200/75 bg-white/60 px-4 backdrop-blur-xl sm:px-7 dark:border-white/[0.06] dark:bg-[#08090C]/70">
+          {/* Left: View Title & Count */}
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
-              type="submit"
-              disabled={capturingUrl || !urlInput.trim()}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-indigo-600 px-3 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200/80 bg-white/80 text-stone-600 md:hidden dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300"
+              aria-label="Open menu"
             >
-              {capturingUrl ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-              Archive
+              <Menu className="h-4 w-4" />
             </button>
-          </form>
 
+            <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-stone-900 dark:text-zinc-100">
+              {filter.type === "all" && "All Fragments"}
+              {filter.type === "kind" && `${filter.kind[0].toUpperCase()}${filter.kind.slice(1)}s`}
+              {filter.type === "dead_404" && "Dead Links (404 Archive)"}
+              {filter.type === "cluster" && filter.label}
+            </h1>
+            <span className="shrink-0 rounded-full border border-stone-200/80 bg-stone-100/80 px-2 py-0.5 font-mono text-[10.5px] text-stone-500 dark:border-white/[0.07] dark:bg-white/[0.04] dark:text-zinc-400">
+              {items.length}
+            </span>
+            {filter.type !== "all" && (
+              <button
+                type="button"
+                onClick={() => handleFilterChange({ type: "all" })}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-stone-500 transition hover:border-stone-300 hover:text-stone-900 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-zinc-400 dark:hover:text-zinc-100"
+              >
+                <X className="h-2.5 w-2.5" />
+                Clear
+              </button>
+            )}
+          </div>
+
+          {/* Right: Sleek Quick Capture Actions */}
           <div className="flex items-center gap-2">
+            <form
+              onSubmit={handleCaptureUrlSubmit}
+              className="hidden items-center gap-1.5 sm:flex"
+            >
+              <div className="relative w-56 lg:w-72">
+                <Link2 className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-stone-400 dark:text-zinc-500" />
+                <input
+                  type="url"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="Paste URL to archive..."
+                  className="h-8 w-full rounded-lg border border-stone-200/90 bg-white/90 pr-3 pl-8 text-xs text-stone-900 placeholder-stone-400 outline-none transition focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/15 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-100 dark:placeholder-zinc-500 dark:focus:border-sky-400/50"
+                />
+              </div>
+              {urlInput.trim() && (
+                <button
+                  type="submit"
+                  disabled={capturingUrl}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-stone-900 px-3 text-xs font-medium text-white transition hover:bg-stone-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+                >
+                  {capturingUrl ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  Archive
+                </button>
+              )}
+            </form>
+
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-600 hover:bg-zinc-100 md:hidden dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200/90 bg-white/90 text-stone-600 md:hidden dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300"
+              aria-label="Search"
             >
               <Search className="h-3.5 w-3.5" />
-              Search
             </button>
 
             <input
@@ -643,7 +769,7 @@ export function VaultWorkspace({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-stone-900 px-3 text-xs font-medium text-white shadow-xs transition hover:bg-stone-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
             >
               <Upload className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Upload</span>
@@ -663,71 +789,35 @@ export function VaultWorkspace({
             <button
               type="button"
               onClick={() => bookmarksInputRef.current?.click()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white/85 px-2.5 text-xs font-medium text-stone-600 transition hover:border-stone-300 hover:bg-white hover:text-stone-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-white/[0.15] dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
               title="Import Netscape bookmarks.html"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">bookmarks.html</span>
+              <span className="hidden lg:inline">Import</span>
             </button>
-
-            <span
-              title={sseConnected ? "Connected directly to Go SSE stream" : "Connecting to Go SSE..."}
-              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  sseConnected ? "bg-emerald-500" : "bg-amber-400 animate-pulse"
-                }`}
-              />
-              {sseConnected ? "Live SSE" : "Syncing"}
-            </span>
           </div>
         </header>
 
-        {/* Active Filter Pill Bar + Auto-Topic Quick Chips */}
-        <div className="flex flex-col gap-2 border-b border-zinc-200/70 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800/60 dark:text-zinc-400">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                {filter.type === "all" && "All Fragments"}
-                {filter.type === "kind" && `${filter.kind[0].toUpperCase()}${filter.kind.slice(1)}s`}
-                {filter.type === "dead_404" && "Dead Links (404 Anti-Rot Archive)"}
-                {filter.type === "cluster" && `Auto-Topic: ${filter.label}`}
-              </span>
-              <span className="font-mono text-[11px]">({items.length} loaded)</span>
-              {filter.type !== "all" && (
-                <button
-                  type="button"
-                  onClick={() => handleFilterChange({ type: "all" })}
-                  className="rounded-full border border-zinc-200 px-2 py-0.5 text-[10px] font-medium text-zinc-500 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-zinc-700 dark:text-zinc-400"
-                >
-                  Clear filter
-                </button>
-              )}
-            </div>
-            <span className="hidden text-[11px] sm:inline">
-              Tip: <kbd className="rounded border border-zinc-300 px-1 font-mono text-[10px] dark:border-zinc-700">Ctrl+V</kbd> pastes screenshots or URLs directly to Go
+        {/* Single-Line Sleek Auto-Topic Filter Strip */}
+        {clusters.length > 0 && (
+          <div className="flex items-center gap-2 border-b border-stone-200/60 bg-white/35 px-4 py-2 sm:px-7 dark:border-white/[0.04] dark:bg-transparent">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-stone-400 dark:text-zinc-500">
+              <Sparkles className="h-3 w-3 text-amber-500/80" />
+              Topics
             </span>
-          </div>
-
-          {clusters.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                <Sparkles className="h-3 w-3 text-indigo-400" />
-                Topics:
-              </span>
+            <div className="rv-no-scrollbar flex items-center gap-1.5 overflow-x-auto">
               <button
                 type="button"
                 onClick={() => handleFilterChange({ type: "all" })}
-                className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                   filter.type === "all"
-                    ? "border-indigo-500 bg-indigo-500/10 font-medium text-indigo-600 dark:text-indigo-300"
-                    : "border-zinc-200 text-zinc-500 hover:border-zinc-300 dark:border-zinc-800 dark:text-zinc-400"
+                    ? "bg-stone-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
+                    : "text-stone-500 hover:bg-stone-200/60 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100"
                 }`}
               >
                 All
               </button>
-              {clusters.map((c) => {
+              {clusters.slice(0, 12).map((c) => {
                 const active = filter.type === "cluster" && filter.clusterId === c.id;
                 return (
                   <button
@@ -738,20 +828,20 @@ export function VaultWorkspace({
                     }
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition ${
                       active
-                        ? "border-indigo-500 bg-indigo-500/15 font-medium text-indigo-600 dark:text-indigo-300"
-                        : "border-zinc-200 text-zinc-600 hover:border-indigo-400/50 dark:border-zinc-800 dark:text-zinc-300"
+                        ? "border-sky-500/40 bg-sky-500/12 font-medium text-sky-700 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300"
+                        : "border-stone-200/80 bg-white/70 text-stone-600 hover:border-stone-300 hover:text-stone-900 dark:border-white/[0.07] dark:bg-white/[0.025] dark:text-zinc-400 dark:hover:border-white/[0.15] dark:hover:text-zinc-200"
                     }`}
                   >
-                    <span className="max-w-[180px] truncate">{c.label}</span>
-                    <span className="font-mono text-[10px] opacity-70">{c.item_count}</span>
+                    <span className="max-w-[160px] truncate">{c.label}</span>
+                    <span className="font-mono text-[10px] opacity-60">{c.item_count}</span>
                   </button>
                 );
               })}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* 60fps Virtualized Masonry Grid */}
+        {/* True 60fps Virtualized Multi-Column Masonry */}
         <VirtualMasonry
           items={items}
           hasMore={Boolean(nextCursor)}
@@ -762,27 +852,27 @@ export function VaultWorkspace({
 
       {/* Direct Upload Progress Floating Widget */}
       {uploadProgress && (
-        <div className="fixed right-5 bottom-5 z-40 w-80 rounded-xl border border-zinc-200 bg-white p-4 shadow-2xl dark:border-zinc-800 dark:bg-[#111318]">
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-900 dark:text-zinc-100">
+        <div className="rv-modal-in fixed right-5 bottom-5 z-40 w-80 rounded-2xl border border-stone-200/90 bg-white/95 p-4 shadow-2xl backdrop-blur-xl dark:border-white/[0.1] dark:bg-[#111218]/95">
+          <div className="flex items-center justify-between text-xs font-medium text-stone-900 dark:text-zinc-100">
             <span className="inline-flex items-center gap-2">
               {uploadProgress.phase === "done" ? (
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               ) : (
-                <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+                <Loader2 className="h-4 w-4 animate-spin text-sky-500" />
               )}
               {uploadProgress.phase === "hashing" && "Hashing in Web Worker..."}
               {uploadProgress.phase === "dedup" && "SHA-256 Instant Dedup..."}
-              {uploadProgress.phase === "uploading" && "Uploading directly to Go..."}
-              {uploadProgress.phase === "done" && "Direct Upload Complete"}
+              {uploadProgress.phase === "uploading" && "Streaming directly to Go..."}
+              {uploadProgress.phase === "done" && "Upload Complete"}
             </span>
-            <span className="font-mono text-[11px] text-zinc-400">
+            <span className="font-mono text-[11px] text-stone-400 dark:text-zinc-500">
               {uploadProgress.uploaded + uploadProgress.deduplicated + uploadProgress.failed}/
               {uploadProgress.total}
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-white/[0.08]">
             <div
-              className="h-full bg-indigo-500 transition-all"
+              className="h-full rounded-full bg-sky-500 transition-all"
               style={{
                 width: `${Math.round(
                   ((uploadProgress.phase === "hashing"
@@ -796,7 +886,7 @@ export function VaultWorkspace({
               }}
             />
           </div>
-          <div className="mt-2 flex justify-between text-[11px] text-zinc-500">
+          <div className="mt-2 flex justify-between text-[11px] text-stone-500 dark:text-zinc-400">
             <span>Uploaded: {uploadProgress.uploaded}</span>
             <span>0B Dedup: {uploadProgress.deduplicated}</span>
             {uploadProgress.failed > 0 && (
@@ -806,9 +896,9 @@ export function VaultWorkspace({
         </div>
       )}
 
-      {/* Toast Notification */}
+      {/* Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-100 shadow-xl">
+        <div className="rv-modal-in fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/[0.1] bg-zinc-900/95 px-4 py-2 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-xl">
           {toastMsg}
         </div>
       )}
@@ -836,18 +926,20 @@ function SidebarItem({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition ${
+      className={`group relative flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition ${
         active
-          ? "bg-indigo-500/10 font-medium text-indigo-600 dark:text-indigo-300"
-          : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100"
+          ? "bg-white font-medium text-stone-900 shadow-[0_1px_2px_rgba(0,0,0,0.05)] ring-1 ring-stone-200/90 dark:bg-white/[0.08] dark:text-zinc-100 dark:shadow-none dark:ring-white/[0.08]"
+          : "text-stone-600 hover:bg-stone-200/60 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-white/[0.04] dark:hover:text-zinc-200"
       }`}
     >
-      <span className="inline-flex min-w-0 items-center gap-2">
-        {icon}
+      <span className="inline-flex min-w-0 items-center gap-2.5">
+        <span className={active ? "text-sky-600 dark:text-sky-400" : "opacity-75"}>{icon}</span>
         <span className="truncate">{label}</span>
       </span>
       {typeof count === "number" && (
-        <span className="font-mono text-[10px] text-zinc-400">{count}</span>
+        <span className="ml-2 shrink-0 font-mono text-[10px] text-stone-400 dark:text-zinc-500">
+          {count}
+        </span>
       )}
     </button>
   );
