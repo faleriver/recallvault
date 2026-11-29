@@ -6,14 +6,20 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FileText,
   FolderOpen,
   Globe,
   Image as ImageIcon,
+  Keyboard,
   Layers,
+  LayoutGrid,
+  LayoutPanelTop,
   Link2,
+  List,
   Loader2,
   LogOut,
   Menu,
+  PenLine,
   Plus,
   RefreshCw,
   Search,
@@ -25,7 +31,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AutoCluster,
   Collection,
@@ -41,8 +47,12 @@ import {
 } from "@/lib/direct-upload";
 import { BrandMark } from "./BrandMark";
 import { CommandSearch } from "./CommandSearch";
+import { QuickNoteModal } from "./QuickNoteModal";
+import { QuickPreviewDrawer } from "./QuickPreviewDrawer";
+import { ShortcutsModal } from "./ShortcutsModal";
 import { ThemeToggle } from "./ThemeToggle";
-import { VirtualMasonry } from "./VirtualMasonry";
+import { VaultActivityHeatmap } from "./VaultActivityHeatmap";
+import { type VaultViewMode, VirtualMasonry } from "./VirtualMasonry";
 
 interface VaultWorkspaceProps {
   username: string;
@@ -66,6 +76,19 @@ interface SSEPayload {
   link_status?: ItemSummary["link_status"];
   cluster_count?: number;
   ocr_preview?: string;
+}
+
+const VIEW_STORAGE_KEY = "rv_view_mode";
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return (
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT" ||
+    el.isContentEditable
+  );
 }
 
 async function collectDroppedFiles(dataTransfer: DataTransfer): Promise<File[]> {
@@ -126,13 +149,18 @@ export function VaultWorkspace({
   const bookmarksInputRef = useRef<HTMLInputElement>(null);
 
   const [items, setItems] = useState<ItemSummary[]>(initialItems);
+  const [activityItems, setActivityItems] = useState<ItemSummary[]>(initialItems);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const [clusters, setClusters] = useState<AutoCluster[]>(initialClusters);
   const [collections] = useState<Collection[]>(initialCollections);
   const [filter, setFilter] = useState<ActiveFilter>({ type: "all" });
 
+  const [viewMode, setViewMode] = useState<VaultViewMode>("masonry");
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showAllClusters, setShowAllClusters] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
@@ -143,11 +171,61 @@ export function VaultWorkspace({
   const [capturingUrl, setCapturingUrl] = useState(false);
   const [reclustering, setReclustering] = useState(false);
 
+  // Restore saved layout preference (UI-only preference, zero auth data)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+      if (saved === "masonry" || saved === "grid" || saved === "list") {
+        setViewMode(saved);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const changeViewMode = useCallback((next: VaultViewMode) => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
     }, 4200);
+  }, []);
+
+  // Live sidebar counters derived from loaded vault items
+  const libraryCounts = useMemo(() => {
+    let screenshots = 0;
+    let webpages = 0;
+    let bookmarks = 0;
+    let notes = 0;
+    let dead404 = 0;
+    for (const item of activityItems) {
+      if (item.kind === "screenshot") screenshots++;
+      else if (item.kind === "webpage") webpages++;
+      else if (item.kind === "bookmark") bookmarks++;
+      else if (item.kind === "note") notes++;
+      if (item.link_status === "dead_404") dead404++;
+    }
+    return {
+      all: activityItems.length,
+      screenshots,
+      webpages,
+      bookmarks,
+      notes,
+      dead404,
+    };
+  }, [activityItems]);
+
+  const prependItem = useCallback((item: ItemSummary) => {
+    setItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
+    setActivityItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
   }, []);
 
   const fetchFeed = useCallback(
@@ -166,6 +244,13 @@ export function VaultWorkspace({
         if (!res.ok) return;
         const data = (await res.json()) as ItemListResponse;
         setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+        if (nextFilter.type === "all") {
+          setActivityItems((prev) => {
+            if (!append) return data.items;
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...data.items.filter((x) => !seen.has(x.id))];
+          });
+        }
         setNextCursor(data.items.length >= 60 ? (data.next_cursor ?? null) : null);
       } finally {
         if (append) setLoadingMore(false);
@@ -176,6 +261,7 @@ export function VaultWorkspace({
 
   const handleFilterChange = (next: ActiveFilter) => {
     setFilter(next);
+    setPreviewIndex(null);
     setMobileNavOpen(false);
     void fetchFeed(next, null, false);
   };
@@ -209,8 +295,8 @@ export function VaultWorkspace({
           try {
             const payload = JSON.parse(ev.data) as SSEPayload;
             if (!payload.item_id) return;
-            setItems((prev) =>
-              prev.map((item) =>
+            const patchItem = (list: ItemSummary[]) =>
+              list.map((item) =>
                 item.id === payload.item_id
                   ? {
                       ...item,
@@ -219,8 +305,9 @@ export function VaultWorkspace({
                       ocr_text_preview: payload.ocr_preview || item.ocr_text_preview,
                     }
                   : item,
-              ),
-            );
+              );
+            setItems(patchItem);
+            setActivityItems(patchItem);
           } catch {
             // Ignore malformed SSE payload
           }
@@ -273,12 +360,7 @@ export function VaultWorkspace({
         const summary = await directUploadFiles(files, {
           maxConcurrency: 4,
           onProgress: (p) => setUploadProgress(p),
-          onItemUploaded: (item) => {
-            setItems((prev) => {
-              if (prev.some((x) => x.id === item.id)) return prev;
-              return [item, ...prev];
-            });
-          },
+          onItemUploaded: (item) => prependItem(item),
         });
         showToast(
           `Uploaded ${summary.uploaded} · 0B Dedup skipped ${summary.deduplicated}${
@@ -291,27 +373,50 @@ export function VaultWorkspace({
         setUploadProgress(null);
       }
     },
-    [showToast],
+    [prependItem, showToast],
   );
 
-  // Global keyboard shortcuts: Cmd+K / Ctrl+K search + Ctrl+V paste image or URL
+  // Global keyboard shortcuts (Linear / Raycast / Karakeep style) + Ctrl+V capture
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setNoteModalOpen(false);
+        setShortcutsOpen(false);
         setSearchOpen((prev) => !prev);
-      }
-    };
-    const onPaste = async (e: ClipboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
         return;
       }
+
+      if (isEditableTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+
+      // Skip single-key shortcuts while another modal is focused
+      if (searchOpen || noteModalOpen || shortcutsOpen) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        setSearchOpen(true);
+      } else if (e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      } else if (e.key.toLowerCase() === "n" && previewIndex === null) {
+        e.preventDefault();
+        setNoteModalOpen(true);
+      } else if (e.key === "1" && previewIndex === null) {
+        e.preventDefault();
+        changeViewMode("masonry");
+      } else if (e.key === "2" && previewIndex === null) {
+        e.preventDefault();
+        changeViewMode("grid");
+      } else if (e.key === "3" && previewIndex === null) {
+        e.preventDefault();
+        changeViewMode("list");
+      }
+    };
+
+    const onPaste = async (e: ClipboardEvent) => {
+      if (isEditableTarget(e.target) || noteModalOpen) return;
       const clipFiles = Array.from(e.clipboardData?.files ?? []);
       if (clipFiles.length > 0) {
         e.preventDefault();
@@ -324,7 +429,7 @@ export function VaultWorkspace({
         showToast(`Archiving ${text}...`);
         try {
           const item = await directIngestUrl(text);
-          setItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
+          prependItem(item);
           showToast(`Archived snapshot: ${item.title}`);
         } catch (err) {
           showToast(err instanceof Error ? err.message : "URL capture failed");
@@ -338,7 +443,16 @@ export function VaultWorkspace({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("paste", onPaste);
     };
-  }, [handleUploadFiles, showToast]);
+  }, [
+    changeViewMode,
+    handleUploadFiles,
+    noteModalOpen,
+    prependItem,
+    previewIndex,
+    searchOpen,
+    shortcutsOpen,
+    showToast,
+  ]);
 
   const handleCaptureUrlSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -348,7 +462,7 @@ export function VaultWorkspace({
     try {
       const item = await directIngestUrl(u);
       setUrlInput("");
-      setItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
+      prependItem(item);
       showToast(`Archived ${item.title}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "URL capture failed");
@@ -394,13 +508,27 @@ export function VaultWorkspace({
     }
   };
 
+  const handleDeletedItem = useCallback((deletedId: string) => {
+    setItems((prev) => {
+      const next = prev.filter((x) => x.id !== deletedId);
+      setPreviewIndex((cur) => {
+        if (cur === null || next.length === 0) return null;
+        return Math.min(cur, next.length - 1);
+      });
+      return next;
+    });
+    setActivityItems((prev) => prev.filter((x) => x.id !== deletedId));
+  }, []);
+
   const handleLogout = async () => {
     await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
     router.push("/login");
     router.refresh();
   };
 
-  const visibleSidebarClusters = showAllClusters ? clusters : clusters.slice(0, 8);
+  const visibleSidebarClusters = showAllClusters ? clusters : clusters.slice(0, 7);
+  const selectedItemId =
+    previewIndex !== null && items[previewIndex] ? items[previewIndex].id : null;
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -457,7 +585,7 @@ export function VaultWorkspace({
       </div>
 
       {/* Navigation Sections */}
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 pb-5 text-xs">
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4 text-xs">
         <div className="space-y-0.5">
           <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-stone-400 dark:text-zinc-500">
             Library
@@ -467,30 +595,42 @@ export function VaultWorkspace({
             onClick={() => handleFilterChange({ type: "all" })}
             icon={<Layers className="h-3.5 w-3.5" />}
             label="All Fragments"
+            count={libraryCounts.all}
           />
           <SidebarItem
             active={filter.type === "kind" && filter.kind === "screenshot"}
             onClick={() => handleFilterChange({ type: "kind", kind: "screenshot" })}
             icon={<ImageIcon className="h-3.5 w-3.5" />}
             label="Screenshots"
+            count={libraryCounts.screenshots}
           />
           <SidebarItem
             active={filter.type === "kind" && filter.kind === "webpage"}
             onClick={() => handleFilterChange({ type: "kind", kind: "webpage" })}
             icon={<Globe className="h-3.5 w-3.5" />}
             label="Webpages"
+            count={libraryCounts.webpages}
           />
           <SidebarItem
             active={filter.type === "kind" && filter.kind === "bookmark"}
             onClick={() => handleFilterChange({ type: "kind", kind: "bookmark" })}
             icon={<Bookmark className="h-3.5 w-3.5" />}
             label="Bookmarks"
+            count={libraryCounts.bookmarks}
+          />
+          <SidebarItem
+            active={filter.type === "kind" && filter.kind === "note"}
+            onClick={() => handleFilterChange({ type: "kind", kind: "note" })}
+            icon={<FileText className="h-3.5 w-3.5" />}
+            label="Notes"
+            count={libraryCounts.notes}
           />
           <SidebarItem
             active={filter.type === "dead_404"}
             onClick={() => handleFilterChange({ type: "dead_404" })}
             icon={<AlertTriangle className="h-3.5 w-3.5 text-rose-500" />}
             label="Dead Links (404)"
+            count={libraryCounts.dead404}
           />
         </div>
 
@@ -528,7 +668,7 @@ export function VaultWorkspace({
                   count={c.item_count}
                 />
               ))}
-              {clusters.length > 8 && (
+              {clusters.length > 7 && (
                 <button
                   type="button"
                   onClick={() => setShowAllClusters((v) => !v)}
@@ -578,9 +718,14 @@ export function VaultWorkspace({
             ))
           )}
         </div>
+
+        {/* Memos-style 12-Week Activity Heatmap */}
+        <div className="pt-1">
+          <VaultActivityHeatmap items={activityItems} />
+        </div>
       </nav>
 
-      {/* Bottom Settings & Logout */}
+      {/* Bottom Settings, Shortcuts & Logout */}
       <div className="border-t border-stone-200/80 p-3 dark:border-white/[0.06]">
         <div className="flex items-center justify-between gap-1">
           <Link
@@ -590,12 +735,25 @@ export function VaultWorkspace({
             <Settings className="h-3.5 w-3.5" />
             Settings &amp; PATs
           </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setShortcutsOpen(true);
+            }}
+            title="Keyboard shortcuts (?)"
+            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-800 dark:text-zinc-500 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+            aria-label="Keyboard shortcuts"
+          >
+            <Keyboard className="h-3.5 w-3.5" />
+          </button>
           {!isDemo && (
             <button
               type="button"
               onClick={handleLogout}
               title="Sign out"
               className="rounded-lg p-1.5 text-stone-400 transition hover:bg-rose-500/10 hover:text-rose-500 dark:text-zinc-500 dark:hover:text-rose-400"
+              aria-label="Sign out"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
@@ -630,7 +788,7 @@ export function VaultWorkspace({
               <Upload className="h-6 w-6" />
             </div>
             <p className="mt-4 text-base font-semibold tracking-[-0.015em] text-white">
-              Drop screenshots or folders anywhere
+              Drop screenshots, notes, or folders anywhere
             </p>
             <p className="mt-1.5 text-xs text-zinc-400">
               Web Worker SHA-256 instant dedup · 4-way direct stream to Go
@@ -647,7 +805,10 @@ export function VaultWorkspace({
             if (e.target === e.currentTarget) setMobileNavOpen(false);
           }}
         >
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setMobileNavOpen(false)} />
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
           <aside className="relative z-50 h-full w-64 border-r border-stone-200/80 bg-[#F2F0EB] shadow-2xl dark:border-white/[0.07] dark:bg-[#0C0D12]">
             {sidebarContent}
           </aside>
@@ -655,7 +816,7 @@ export function VaultWorkspace({
       )}
 
       {/* Desktop Left Sidebar */}
-      <aside className="hidden w-[252px] shrink-0 border-r border-stone-200/80 bg-[#F2F0EB]/85 backdrop-blur-xl md:flex md:flex-col dark:border-white/[0.06] dark:bg-[#0C0D12]/90">
+      <aside className="hidden w-[256px] shrink-0 border-r border-stone-200/80 bg-[#F2F0EB]/85 backdrop-blur-xl md:flex md:flex-col dark:border-white/[0.06] dark:bg-[#0C0D12]/90">
         {sidebarContent}
       </aside>
 
@@ -668,7 +829,15 @@ export function VaultWorkspace({
               <kbd className="rounded border border-sky-500/30 px-1 font-mono text-[10px]">
                 ⌘K
               </kbd>{" "}
-              for bilingual hybrid search or paste a screenshot; seeded demo assets are protected.
+              for hybrid search,{" "}
+              <kbd className="rounded border border-sky-500/30 px-1 font-mono text-[10px]">
+                1/2/3
+              </kbd>{" "}
+              to switch views, or{" "}
+              <kbd className="rounded border border-sky-500/30 px-1 font-mono text-[10px]">
+                ?
+              </kbd>{" "}
+              for shortcuts.
             </span>
             <Link
               href="/settings"
@@ -713,13 +882,48 @@ export function VaultWorkspace({
             )}
           </div>
 
-          {/* Right: Sleek Quick Capture Actions */}
+          {/* Right: Multi-View Switcher + Capture Controls */}
           <div className="flex items-center gap-2">
+            {/* Karakeep / Raindrop Segmented View Switcher (1 / 2 / 3) */}
+            <div
+              role="group"
+              aria-label="Layout view mode"
+              className="hidden items-center rounded-lg border border-stone-200/90 bg-stone-100/80 p-0.5 sm:inline-flex dark:border-white/[0.08] dark:bg-white/[0.04]"
+            >
+              {(
+                [
+                  { id: "masonry", icon: LayoutPanelTop, label: "Masonry (1)" },
+                  { id: "grid", icon: LayoutGrid, label: "Grid (2)" },
+                  { id: "list", icon: List, label: "List (3)" },
+                ] as const
+              ).map((v) => {
+                const Icon = v.icon;
+                const active = viewMode === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    title={v.label}
+                    aria-label={v.label}
+                    aria-pressed={active}
+                    onClick={() => changeViewMode(v.id)}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+                      active
+                        ? "bg-white text-stone-900 shadow-xs dark:bg-white/[0.12] dark:text-white"
+                        : "text-stone-400 hover:text-stone-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                  </button>
+                );
+              })}
+            </div>
+
             <form
               onSubmit={handleCaptureUrlSubmit}
-              className="hidden items-center gap-1.5 sm:flex"
+              className="hidden items-center gap-1.5 lg:flex"
             >
-              <div className="relative w-56 lg:w-72">
+              <div className="relative w-44 xl:w-56">
                 <Link2 className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-stone-400 dark:text-zinc-500" />
                 <input
                   type="url"
@@ -752,6 +956,17 @@ export function VaultWorkspace({
               aria-label="Search"
             >
               <Search className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Memos-style Quick Note Button */}
+            <button
+              type="button"
+              onClick={() => setNoteModalOpen(true)}
+              title="New quick Markdown note (N)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white/90 px-2.5 text-xs font-medium text-stone-700 transition hover:border-stone-300 hover:bg-white hover:text-stone-950 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:border-white/[0.15] dark:hover:bg-white/[0.08]"
+            >
+              <PenLine className="h-3.5 w-3.5 text-sky-500" />
+              <span className="hidden sm:inline">Note</span>
             </button>
 
             <input
@@ -793,7 +1008,7 @@ export function VaultWorkspace({
               title="Import Netscape bookmarks.html"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Import</span>
+              <span className="hidden xl:inline">Import</span>
             </button>
           </div>
         </header>
@@ -841,14 +1056,42 @@ export function VaultWorkspace({
           </div>
         )}
 
-        {/* True 60fps Virtualized Multi-Column Masonry */}
+        {/* True 60fps Virtualized Multi-View Feed (Masonry / Grid / List) */}
         <VirtualMasonry
           items={items}
+          viewMode={viewMode}
+          selectedItemId={selectedItemId}
           hasMore={Boolean(nextCursor)}
           loadingMore={loadingMore}
           onLoadMore={handleLoadMore}
+          onPreviewItem={(idx) => setPreviewIndex(idx)}
+          onCopySuccess={showToast}
         />
       </main>
+
+      {/* Raindrop / Are.na Slide-Over Quick Preview Drawer */}
+      <QuickPreviewDrawer
+        items={items}
+        activeIndex={previewIndex}
+        isDemo={isDemo}
+        onClose={() => setPreviewIndex(null)}
+        onSelectIndex={(idx) => setPreviewIndex(idx)}
+        onDeleted={handleDeletedItem}
+        onToast={showToast}
+      />
+
+      {/* Memos-style Quick Markdown Note Modal */}
+      <QuickNoteModal
+        open={noteModalOpen}
+        onClose={() => setNoteModalOpen(false)}
+        onCreated={(created) => {
+          prependItem(created);
+          showToast(`Saved note: ${created.title}`);
+        }}
+      />
+
+      {/* Linear-style Keyboard Shortcuts Cheatsheet */}
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {/* Direct Upload Progress Floating Widget */}
       {uploadProgress && (
@@ -898,7 +1141,7 @@ export function VaultWorkspace({
 
       {/* Floating Toast Notification */}
       {toastMsg && (
-        <div className="rv-modal-in fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/[0.1] bg-zinc-900/95 px-4 py-2 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-xl">
+        <div className="rv-modal-in fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/[0.1] bg-zinc-900/95 px-4 py-2 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-xl">
           {toastMsg}
         </div>
       )}
@@ -936,7 +1179,7 @@ function SidebarItem({
         <span className={active ? "text-sky-600 dark:text-sky-400" : "opacity-75"}>{icon}</span>
         <span className="truncate">{label}</span>
       </span>
-      {typeof count === "number" && (
+      {typeof count === "number" && count > 0 && (
         <span className="ml-2 shrink-0 font-mono text-[10px] text-stone-400 dark:text-zinc-500">
           {count}
         </span>

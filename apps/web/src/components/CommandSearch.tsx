@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  Clock,
   CornerDownLeft,
   Eye,
   FileText,
@@ -10,6 +11,7 @@ import {
   ScanText,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -20,6 +22,9 @@ interface CommandSearchProps {
   open: boolean;
   onClose: () => void;
 }
+
+const RECENT_STORAGE_KEY = "rv_recent_searches";
+const MAX_RECENT = 6;
 
 const SOURCE_BADGES: Record<string, { label: string; className: string }> = {
   ocr: {
@@ -53,6 +58,30 @@ const SAMPLE_QUERIES = [
   "HDBSCAN",
 ];
 
+function loadRecentQueries(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === "string").slice(0, MAX_RECENT);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentQuery(q: string): string[] {
+  const clean = q.trim();
+  if (!clean) return loadRecentQueries();
+  const next = [clean, ...loadRecentQueries().filter((x) => x !== clean)].slice(0, MAX_RECENT);
+  try {
+    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
+
 export function CommandSearch({ open, onClose }: CommandSearchProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -60,9 +89,11 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [recentQueries, setRecentQueries] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
+    setRecentQueries(loadRecentQueries());
     const timer = setTimeout(() => inputRef.current?.focus(), 20);
     return () => clearTimeout(timer);
   }, [open]);
@@ -109,6 +140,23 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
 
   const hits: SearchHit[] = result?.hits ?? [];
 
+  const openHit = (itemId: string) => {
+    if (query.trim()) {
+      setRecentQueries(saveRecentQuery(query));
+    }
+    onClose();
+    router.push(`/items/${itemId}`);
+  };
+
+  const clearRecent = () => {
+    setRecentQueries([]);
+    try {
+      window.localStorage.removeItem(RECENT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -123,9 +171,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
       );
     } else if (e.key === "Enter" && hits[activeIndex]) {
       e.preventDefault();
-      const targetId = hits[activeIndex].item.id;
-      onClose();
-      router.push(`/items/${targetId}`);
+      openHit(hits[activeIndex].item.id);
     }
   };
 
@@ -195,24 +241,59 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
         {/* Results Body */}
         <div className="max-h-[56vh] overflow-y-auto p-2.5">
           {!query.trim() ? (
-            <div className="px-4 py-8 text-center">
-              <p className="text-xs font-medium text-stone-600 dark:text-zinc-300">
-                Instant Bilingual OCR &amp; Cross-Modal Semantic Search
-              </p>
-              <p className="mt-1 text-[11px] text-stone-400 dark:text-zinc-500">
-                Try a query in English or Chinese — fused locally with RRF (k=60)
-              </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {SAMPLE_QUERIES.map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => setQuery(sample)}
-                    className="rounded-full border border-stone-200/90 bg-stone-50/80 px-3 py-1 text-xs text-stone-600 transition hover:border-sky-400/60 hover:bg-sky-500/[0.06] hover:text-sky-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
-                  >
-                    {sample}
-                  </button>
-                ))}
+            <div className="space-y-5 px-4 py-6">
+              {/* Recent Searches (Linkwarden / Raycast style) */}
+              {recentQueries.length > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-stone-400 dark:text-zinc-500">
+                      <Clock className="h-3 w-3" />
+                      Recent Searches
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearRecent}
+                      className="inline-flex items-center gap-1 text-[10.5px] text-stone-400 transition hover:text-rose-500 dark:text-zinc-500 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-2.5 w-2.5" />
+                      Clear
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentQueries.map((recent) => (
+                      <button
+                        key={recent}
+                        type="button"
+                        onClick={() => setQuery(recent)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-stone-200/90 bg-white px-3 py-1 text-xs text-stone-700 transition hover:border-sky-400/60 hover:bg-sky-500/[0.06] hover:text-sky-700 dark:border-white/[0.09] dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
+                      >
+                        <Clock className="h-3 w-3 opacity-50" />
+                        {recent}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="text-center">
+                <p className="text-xs font-medium text-stone-600 dark:text-zinc-300">
+                  Instant Bilingual OCR &amp; Cross-Modal Semantic Search
+                </p>
+                <p className="mt-1 text-[11px] text-stone-400 dark:text-zinc-500">
+                  Try a query in English or Chinese — fused locally with RRF (k=60)
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {SAMPLE_QUERIES.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => setQuery(sample)}
+                      className="rounded-full border border-stone-200/90 bg-stone-50/80 px-3 py-1 text-xs text-stone-600 transition hover:border-sky-400/60 hover:bg-sky-500/[0.06] hover:text-sky-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : hits.length === 0 && !loading ? (
@@ -228,10 +309,7 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
                     <button
                       type="button"
                       onMouseEnter={() => setActiveIndex(idx)}
-                      onClick={() => {
-                        onClose();
-                        router.push(`/items/${hit.item.id}`);
-                      }}
+                      onClick={() => openHit(hit.item.id)}
                       className={`flex w-full items-start gap-3.5 rounded-xl px-3.5 py-3 text-left transition ${
                         isActive
                           ? "bg-sky-500/[0.09] ring-1 ring-sky-500/25 dark:bg-sky-400/[0.09] dark:ring-sky-400/25"

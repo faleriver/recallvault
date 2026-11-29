@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	intelv1 "github.com/faleriver/recallvault/services/go-core/gen/intel/v1"
 	"github.com/faleriver/recallvault/services/go-core/internal/auth"
@@ -604,22 +605,47 @@ func (s *Server) handleIngestFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	cleanMarkdown := ""
+	summarySnippet := ""
+	ftsInput := title
+	if kind == "note" && strings.HasPrefix(saved.MIMEType, "text/") {
+		if f, openErr := s.blobs.Open(saved.Key); openErr == nil {
+			rawText, readErr := io.ReadAll(io.LimitReader(f, 256<<10))
+			_ = f.Close()
+			if readErr == nil && utf8.Valid(rawText) {
+				cleanMarkdown = strings.TrimSpace(string(rawText))
+				if cleanMarkdown != "" {
+					ftsInput = title + " " + cleanMarkdown
+					compact := strings.Join(strings.Fields(cleanMarkdown), " ")
+					runes := []rune(compact)
+					if len(runes) > 240 {
+						summarySnippet = string(runes[:240]) + "..."
+					} else {
+						summarySnippet = compact
+					}
+				}
+			}
+		}
+	}
+
 	storageKey := saved.Key
 	mimeType := saved.MIMEType
 	item, dedup, err := s.repo.CreateOrGetItem(r.Context(), storage.CreateItemParams{
-		UserID:        p.UserID,
-		Kind:          kind,
-		SourceChannel: sourceChannel,
-		Title:         title,
-		ContentHash:   saved.SHA256Hex,
-		StorageKey:    &storageKey,
-		ThumbKey:      thumbKey,
-		MIMEType:      &mimeType,
-		Width:         origW,
-		Height:        origH,
-		SizeBytes:     saved.SizeBytes,
-		LinkStatus:    "n/a",
-		FTSTokens:     ingest.TokenizeBilingual(title),
+		UserID:         p.UserID,
+		Kind:           kind,
+		SourceChannel:  sourceChannel,
+		Title:          title,
+		ContentHash:    saved.SHA256Hex,
+		StorageKey:     &storageKey,
+		ThumbKey:       thumbKey,
+		MIMEType:       &mimeType,
+		Width:          origW,
+		Height:         origH,
+		SizeBytes:      saved.SizeBytes,
+		LinkStatus:     "n/a",
+		CleanMarkdown:  cleanMarkdown,
+		SummarySnippet: summarySnippet,
+		FTSTokens:      ingest.TokenizeBilingual(ftsInput),
 	}, priority)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db_error", err.Error())

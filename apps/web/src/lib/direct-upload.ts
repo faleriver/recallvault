@@ -249,3 +249,45 @@ export async function directImportBookmarks(file: File): Promise<{
   }
   return (await res.json()) as { total_parsed: number; queued: number; deduplicated: number };
 }
+
+/**
+ * Streams a Memos-style Markdown quick note directly to Go /direct/v1/ingest/file
+ * using a 30s upload ticket (zero Next.js proxying).
+ */
+export async function directIngestNote(title: string, markdown: string): Promise<ItemSummary> {
+  const content = markdown.trim();
+  if (!content) {
+    throw new Error("Note content cannot be empty");
+  }
+  const cleanTitle =
+    title.trim() ||
+    content
+      .split("\n")[0]
+      .replace(/^#+\s*/, "")
+      .trim()
+      .slice(0, 96) ||
+    "Quick Note";
+
+  const { ticket } = await mintUploadTicket();
+  const noteFile = new File([content], "quick-note.md", {
+    type: "text/plain;charset=utf-8",
+  });
+  const form = new FormData();
+  form.append("file", noteFile);
+  form.append("title", cleanTitle);
+  form.append("source_channel", "web_drop");
+  form.append("priority", "realtime");
+
+  const res = await fetch("/direct/v1/ingest/file", {
+    method: "POST",
+    headers: {
+      "X-Recall-Ticket": ticket,
+    },
+    body: form,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || `Note capture failed (${res.status})`);
+  }
+  return (await res.json()) as ItemSummary;
+}

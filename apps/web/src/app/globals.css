@@ -65,6 +65,64 @@ html.dark .rv-dot-grid {
   animation: rvModalIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes rvDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.rv-drawer-in {
+  animation: rvDrawerIn 210ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Omnivore-style Reader Typography Controls (pure CSS, 0 KB Shiki client leak) */
+.rv-reader-prose[data-font="sans"] {
+  font-family:
+    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Noto Sans CJK SC", sans-serif;
+}
+
+.rv-reader-prose[data-font="serif"] {
+  font-family:
+    "Newsreader", "Iowan Old Style", "Georgia", "Songti SC", "Noto Serif CJK SC",
+    serif;
+}
+
+.rv-reader-prose[data-font="mono"] {
+  font-family:
+    "JetBrains Mono", "SFMono-Regular", ui-monospace, "Cascadia Code", Menlo,
+    monospace;
+}
+
+.rv-reader-prose[data-size="sm"] p,
+.rv-reader-prose[data-size="sm"] li {
+  font-size: 0.875rem;
+  line-height: 1.75;
+}
+
+.rv-reader-prose[data-size="md"] p,
+.rv-reader-prose[data-size="md"] li {
+  font-size: 0.96875rem;
+  line-height: 1.82;
+}
+
+.rv-reader-prose[data-size="lg"] p,
+.rv-reader-prose[data-size="lg"] li {
+  font-size: 1.0625rem;
+  line-height: 1.86;
+}
+
+.rv-reader-prose[data-size="xl"] p,
+.rv-reader-prose[data-size="xl"] li {
+  font-size: 1.15625rem;
+  line-height: 1.9;
+}
+
 /* Interactive login mascot animations */
 @keyframes rvCursorFloat {
   0%, 100% {
