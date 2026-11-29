@@ -1,0 +1,1 @@
+upload_load_complete: ok=2230 err=0 elapsed_s=22.08 qps=100.98 p50_ms=98.45 p95_ms=121.55 p99_ms=132.31 img=1280x720 avg_png_kb=31.5

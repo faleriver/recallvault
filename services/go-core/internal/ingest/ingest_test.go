@@ -232,3 +232,103 @@ func TestThumbnailPoolPureGoJPEGAndBookmarksParser(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated http/https bookmarks, got %d: %+v", len(entries), entries)
 	}
 }
+
+func TestSingleflightCoalesces50ConcurrentHotURL(t *testing.T) {
+	t.Parallel()
+
+	var upstreamHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits.Add(1)
+		time.Sleep(80 * time.Millisecond)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<html><head><title>Hot Viral Post</title></head><body><script>evil()</script><article>RecallVault singleflight coalescing proof</article></body></html>`))
+	}))
+	defer srv.Close()
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+	}
+	fetcher := NewURLFetcher(&http.Client{Transport: transport, Timeout: 5 * time.Second}, 1<<20)
+
+	const concurrency = 50
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make(chan error, concurrency)
+	pages := make(chan FetchedPage, concurrency)
+
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			// Varied tracking params + fragments collapse to the exact same singleflight key.
+			rawURL := "http://example.com/hot-article?utm_source=bench" + string(rune('0'+(idx%10))) + "&utm_medium=k6#sec"
+			p, err := fetcher.Fetch(context.Background(), rawURL)
+			if err != nil {
+				errs <- err
+				return
+			}
+			pages <- p
+		}(i)
+	}
+	t0 := time.Now()
+	close(start)
+	wg.Wait()
+	elapsed := time.Since(t0)
+	close(errs)
+	close(pages)
+
+	for err := range errs {
+		t.Fatalf("unexpected fetch error: %v", err)
+	}
+	if got := upstreamHits.Load(); got != 1 {
+		t.Fatalf("expected 50 concurrent hot URL fetches to trigger exactly 1 upstream origin hit, got %d", got)
+	}
+	count := 0
+	for p := range pages {
+		count++
+		if p.Title != "Hot Viral Post" || strings.Contains(p.SanitizedHTML, "<script") {
+			t.Fatalf("unexpected sanitized page: %+v", p)
+		}
+	}
+	t.Logf("singleflight_50_concurrent: callers=%d upstream_hits=%d wall_ms=%d", count, upstreamHits.Load(), elapsed.Milliseconds())
+}
+
+func BenchmarkThumbnailPool(b *testing.B) {
+	src := image.NewRGBA(image.Rect(0, 0, 1280, 720))
+	for y := 0; y < 720; y++ {
+		for x := 0; x < 1280; x++ {
+			src.SetRGBA(x, y, color.RGBA{
+				R: uint8((x * 255) / 1280),
+				G: uint8((y * 255) / 720),
+				B: uint8((x + y) % 256),
+				A: 255,
+			})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, src); err != nil {
+		b.Fatalf("png encode: %v", err)
+	}
+	rawPNG := pngBuf.Bytes()
+	pool := NewThumbnailPool(4)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			res, err := pool.Generate(context.Background(), bytes.NewReader(rawPNG), DefaultThumbMaxWidth)
+			if err != nil {
+				b.Errorf("Generate failed: %v", err)
+				return
+			}
+			if len(res.JPEGBytes) == 0 {
+				b.Errorf("empty jpeg bytes")
+				return
+			}
+		}
+	})
+}

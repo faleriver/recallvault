@@ -190,13 +190,36 @@ Completed all zero-manual-organization intelligence loops, anti-rot dead-link mo
 
 ---
 
-## Next Up — Step 3b (Real Benchmarks, 4 English ADRs & Open-Source Release Polish)
-1. **Real Benchmarks (`benchmarks/k6/`, `benchmarks/pprof/`)**: live `k6` hybrid-search & concurrent-ingestion load tests + Go `pprof` CPU/heap/goroutine profiling under load with measured P50/P95/P99 & memory numbers.
-2. **4 English ADRs (`docs/adr/001..004`)**:
-   - ADR-001: Three-Runtime Physical Boundaries (`Next.js` BFF + `Go` Data Plane + `Python` ONNX Pool)
-   - ADR-002: PostgreSQL (`pgvector` Filtered HNSW + Bilingual FTS + RRF) over Elasticsearch/Milvus
-   - ADR-003: Valkey Streams Dual-Priority Queue (`XAUTOCLAIM` + Adaptive Backpressure) over Kafka
-   - ADR-004: Pure-Go `CGO_ENABLED=0` JPEG Thumbnail Pool & Subprocess ONNX Memory Reclamation (`sentencepiece` + `os._exit`)
-3. **Open-Source Release `README.md` & Final Verification Audit**.
+### Step 3b — Real Benchmarks, 4 English ADRs, Bilingual Open-Source README & Final Release Audit
+Completed all reproducible benchmarks (`k6` + live Go `pprof`), 4 senior-engineer English ADRs citing verified repository telemetry, bilingual open-source documentation, and final security/hygiene release audit:
+- **Reproducible `k6` Load Tests (`benchmarks/k6/`)**:
+  - `search_hybrid.js` (live 4-hop `:8080/api/v1/search` across 85 bilingual items, 14 ZH+EN queries, 4 VUs): **`526` requests (`14.94 QPS`)**, **`0.00%` error rate**, **`100.0%` `mode=hybrid`** (`526/526`, 0 degraded once warm), end-to-end HTTP **P50 `200.09 ms` / P95 `226.42 ms` / P99 `239.11 ms`** (Go server P50 `195 ms`, P95 `221 ms`, P99 `233.75 ms`).
+  - `ingest_and_dedup.js` (direct Caddy `/direct/*` → Go):
+    - `POST /direct/v1/ingest/check-hash` (10 VUs × 12s, 20 hashes/batch): **`1,158.17 QPS`** (`13,898` reqs / **`23,163` hashes/s**), **`0.00%` errors**, **P50 `6.30 ms` / P95 `21.85 ms` / P99 `35.02 ms`**, `138,980` dedup matches.
+    - `POST /direct/v1/ingest/webpage` batch + Valkey Lua sliding-window rate-limit burst (`180/min` cap): **`30` `202` accepted**, **`150` `200` deduplicated**, **`40/40` `429 Too Many Requests` with `Retry-After`**, **`0` unexpected errors** (caught and fixed a real concurrent `23505` race in `Repo.CreateOrGetItem` via atomic `ON CONFLICT (user_id, content_hash) DO NOTHING`); batch ingest **P50 `7.96 ms` / P95 `16.24 ms` / P99 `17.79 ms`**.
+  - 50-way concurrent hot-URL `singleflight` proof (`TestSingleflightCoalesces50ConcurrentHotURL` under `-race`): **`50` callers → `1` upstream origin hit** (`81 ms` wall time vs. `80 ms` origin RTT, XSS stripped).
+- **Opt-In Isolated `pprof` Listener & Live Upload/Thumbnail Profiling (`services/go-core/cmd/server/pprof.go`, `benchmarks/pprof/`)**:
+  - Added strictly opt-in `PPROF_ADDR` listener (`internal/config/config.go`, `cmd/server/pprof.go`), disabled by default (`""`), mounted on a dedicated `http.ServeMux` (never on main API mux, never proxied by Caddy; verified `HTTP 404` on `:8080/debug/pprof/` and port `6060` closed).
+  - Live `run_pprof.sh` under `10` concurrent writers uploading **`2,230` unique `1280×720` PNGs in `22.08 s`** (`100.98 QPS`, `0` errors; P50 `98.45 ms`, P95 `121.55 ms`, P99 `132.31 ms`, `THUMB_WORKERS=4`):
+    - CPU (`cpu_top.txt`): `x/image/draw.BiLinear` `40.56%` flat, `image/png` `36.05%` cum, `image/jpeg` `6.12%` cum, **GC `runtime.scanObject` only `0.76%` cum**.
+    - Heap (`heap_alloc_space_top.txt`, `heap_inuse_space_top.txt`, `heap_post_drain_inuse_top.txt`): `ThumbnailPool` `sync.Pool` RGBA slices = `4.32%` of `alloc_space` (`bufPool` `< 0.5%`); peak live `inuse_space` capped at **`51.55 MB`**, draining cleanly to **`6.18 MB`** post-GC.
+    - Goroutines (`goroutine_drained.txt`): settled cleanly to **`18` goroutines** post-drain (**0 leaks**).
+  - Consolidated all `k6`, `pprof`, `singleflight`, and `ONNX` results with single-command reproduction instructions in `benchmarks/README.md`.
+- **4 Senior-Engineer English ADRs (`docs/adr/001..004`)**:
+  - `001-three-runtime-boundaries-and-control-data-split.md`
+  - `002-pgvector-and-valkey-streams-over-milvus-kafka.md`
+  - `003-single-binary-dual-mode-and-zero-overhead-observability.md`
+  - `004-pure-go-media-and-isolated-onnx-memory-engineering.md`
+- **Open-Source Release Docs & License**:
+  - Authored release-grade bilingual `README.md` (English primary with `English | 简体中文` switcher) and `README.zh-CN.md` (Mermaid architecture/split diagram, full measured resource & benchmark tables, 30s `install.sh` quick start, `recall-agent` & MV3 extension setup, ADR index, explicit Non-Goals) plus root MIT `LICENSE`.
+- **Final Open-Source Release Audit**:
+  - `git ls-files` audit confirmed zero `.env`, zero real secrets, zero `.onnx`/model weights, zero binaries or files `> 500 KB`, and zero `pprof` exposure in `deploy/` or live `:8080`.
+  - Full monorepo `make build-go && make check` 100% green (`buf lint`, `golangci-lint`, Go static build + `-race`, Python `ruff` + `pytest`, Web `typecheck` + `lint` + `build`, Extension tests).
+
+---
+
+## Status: All Milestones Complete (Release Ready)
+All planned engineering milestones (**Step 0 → Step 1a → Step 1b → Step 2b → Step 2a → Step 3a → Step 3b**) are implemented, benchmarked against live containers, documented, and verified green.
+
 
 

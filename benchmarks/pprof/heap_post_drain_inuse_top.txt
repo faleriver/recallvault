@@ -1,0 +1,29 @@
+Fetching profile over HTTP from http://127.0.0.1:6060/debug/pprof/heap?gc=1
+Saved profile in /tmp/rv-pprof-v0Rqy0/pprof.server.alloc_objects.alloc_space.inuse_objects.inuse_space.003.pb.gz
+File: server
+Build ID: 1419e705539653c64449fe4abae0ef862401baca
+Type: inuse_space
+Time: 2026-11-29 19:17:48 CST
+Showing nodes accounting for 6177.53kB, 100% of 6177.53kB total
+Showing top 20 nodes out of 69
+      flat  flat%   sum%        cum   cum%
+ 4622.15kB 74.82% 74.82%  4622.15kB 74.82%  runtime.mallocgc
+  528.17kB  8.55% 83.37%   528.17kB  8.55%  bufio.NewReaderSize (inline)
+  515.19kB  8.34% 91.71%   515.19kB  8.34%  regexp.makeOnePass.func1
+  512.02kB  8.29%   100%   512.02kB  8.29%  syscall.anyToSockaddr
+         0     0%   100%   512.02kB  8.29%  github.com/faleriver/recallvault/services/go-core/internal/realtime.(*Hub).RunPubSubBridge
+         0     0%   100%   515.19kB  8.34%  github.com/microcosm-cc/bluemonday.init
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*Client).Subscribe
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*Client).pubSub.func1
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*PubSub).Subscribe
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*PubSub).conn
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*PubSub).subscribe
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*baseClient).dial
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*baseClient).newPubSubConn
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*baseClient).newPubSubConn.func1
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.(*hooksMixin).dialHook
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.NewDialer.func1
+         0     0%   100%   512.02kB  8.29%  github.com/redis/go-redis/v9.admitted
+         0     0%   100%   528.17kB  8.55%  github.com/redis/go-redis/v9/internal/pool.(*ConnPool).dialConn
+         0     0%   100%   528.17kB  8.55%  github.com/redis/go-redis/v9/internal/pool.(*ConnPool).newConn
+         0     0%   100%   528.17kB  8.55%  github.com/redis/go-redis/v9/internal/pool.(*ConnPool).queuedNewConn.func2

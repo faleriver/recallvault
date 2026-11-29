@@ -1,0 +1,30 @@
+Fetching profile over HTTP from http://127.0.0.1:6060/debug/pprof/heap
+Saved profile in /tmp/rv-pprof-v0Rqy0/pprof.server.alloc_objects.alloc_space.inuse_objects.inuse_space.001.pb.gz
+File: server
+Build ID: 1419e705539653c64449fe4abae0ef862401baca
+Type: alloc_space
+Time: 2026-11-29 19:17:40 CST
+Showing nodes accounting for 26137.12MB, 98.68% of 26486.97MB total
+Dropped 387 nodes (cum <= 132.43MB)
+      flat  flat%   sum%        cum   cum%
+18573.05MB 70.12% 70.12% 18573.05MB 70.12%  golang.org/x/image/draw.(*kernelScaler).makeTmpBuf (inline)
+ 6200.01MB 23.41% 93.53%  6200.01MB 23.41%  image.NewRGBA
+ 1143.83MB  4.32% 97.85%  1143.83MB  4.32%  github.com/faleriver/recallvault/services/go-core/internal/ingest.NewThumbnailPool.func2
+  159.04MB   0.6% 98.45%   159.04MB   0.6%  golang.org/x/image/draw.newDistrib
+   46.14MB  0.17% 98.62% 26300.68MB 99.30%  github.com/faleriver/recallvault/services/go-core/internal/ingest.(*ThumbnailPool).Generate
+   14.05MB 0.053% 98.68%  6215.07MB 23.46%  image/png.(*decoder).readImagePass
+    0.50MB 0.0019% 98.68%   159.54MB   0.6%  golang.org/x/image/draw.(*Kernel).newScaler
+    0.50MB 0.0019% 98.68% 26461.80MB 99.90%  net/http.(*conn).serve
+         0     0% 98.68% 26445.77MB 99.84%  github.com/faleriver/recallvault/services/go-core/internal/api.(*Server).handleIngestFile
+         0     0% 98.68% 26445.77MB 99.84%  github.com/faleriver/recallvault/services/go-core/internal/telemetry.HTTPMiddleware.func1
+         0     0% 98.68% 18732.59MB 70.72%  golang.org/x/image/draw.(*Kernel).Scale
+         0     0% 98.68% 18573.05MB 70.12%  golang.org/x/image/draw.(*kernelScaler).Scale
+         0     0% 98.68%  6292.71MB 23.76%  image.Decode
+         0     0% 98.68%  6283.67MB 23.72%  image/png.(*decoder).decode
+         0     0% 98.68%  6283.67MB 23.72%  image/png.(*decoder).parseChunk
+         0     0% 98.68%  6283.67MB 23.72%  image/png.(*decoder).parseIDAT
+         0     0% 98.68%  6283.67MB 23.72%  image/png.Decode
+         0     0% 98.68% 26445.77MB 99.84%  net/http.(*ServeMux).ServeHTTP
+         0     0% 98.68% 26445.77MB 99.84%  net/http.HandlerFunc.ServeHTTP
+         0     0% 98.68% 26445.77MB 99.84%  net/http.serverHandler.ServeHTTP
+         0     0% 98.68%  1249.85MB  4.72%  sync.(*Pool).Get

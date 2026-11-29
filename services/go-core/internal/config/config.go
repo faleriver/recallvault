@@ -13,6 +13,7 @@ import (
 type Config struct {
 	Mode                       string
 	HTTPAddr                   string
+	PprofAddr                  string
 	DatabaseURL                string
 	RedisURL                   string
 	PythonGRPCAddr             string
@@ -51,6 +52,7 @@ func LoadFromEnv(modeOverride string) (Config, error) {
 	cfg := Config{
 		Mode:                       mode,
 		HTTPAddr:                   envStr("HTTP_ADDR", ":8081"),
+		PprofAddr:                  envStr("PPROF_ADDR", ""),
 		DatabaseURL:                envStr("DATABASE_URL", "postgres://recall:recall_dev_pass@127.0.0.1:5432/recall?sslmode=disable"),
 		RedisURL:                   envStr("REDIS_URL", "redis://127.0.0.1:6379/0"),
 		PythonGRPCAddr:             envStr("PYTHON_GRPC_ADDR", "127.0.0.1:50051"),

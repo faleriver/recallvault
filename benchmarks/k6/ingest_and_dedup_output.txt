@@ -1,0 +1,156 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /scripts/ingest_and_dedup.js
+        output: -
+
+     scenarios: (100.00%) 3 scenarios, 28 max VUs, 1m20s max duration (incl. graceful stop):
+              * check_hash_dedup: 10 looping VUs for 12s (exec: runCheckHash, gracefulStop: 30s)
+              * webpage_batch_ingest: 60 iterations shared among 8 VUs (maxDuration: 30s, exec: runWebpageIngest, startTime: 13s, gracefulStop: 30s)
+              * rate_limit_guard: 160 iterations shared among 10 VUs (maxDuration: 30s, exec: runRateLimitBurst, startTime: 20s, gracefulStop: 30s)
+
+
+running (0m01.0s), 10/28 VUs, 1054 complete and 0 interrupted iterations
+check_hash_dedup       [   8% ] 10 VUs   01.0s/12s
+webpage_batch_ingest • [   0% ] waiting  12.0s
+rate_limit_guard     • [   0% ] waiting  19.0s
+
+running (0m02.0s), 10/28 VUs, 2180 complete and 0 interrupted iterations
+check_hash_dedup       [  17% ] 10 VUs   02.0s/12s
+webpage_batch_ingest • [   0% ] waiting  11.0s
+rate_limit_guard     • [   0% ] waiting  18.0s
+
+running (0m03.0s), 10/28 VUs, 3282 complete and 0 interrupted iterations
+check_hash_dedup       [  25% ] 10 VUs   03.0s/12s
+webpage_batch_ingest • [   0% ] waiting  10.0s
+rate_limit_guard     • [   0% ] waiting  17.0s
+
+running (0m04.0s), 10/28 VUs, 4460 complete and 0 interrupted iterations
+check_hash_dedup       [  33% ] 10 VUs   04.0s/12s
+webpage_batch_ingest • [   0% ] waiting  09.0s
+rate_limit_guard     • [   0% ] waiting  16.0s
+
+running (0m05.0s), 10/28 VUs, 5735 complete and 0 interrupted iterations
+check_hash_dedup       [  42% ] 10 VUs   05.0s/12s
+webpage_batch_ingest • [   0% ] waiting  08.0s
+rate_limit_guard     • [   0% ] waiting  15.0s
+
+running (0m06.0s), 10/28 VUs, 6902 complete and 0 interrupted iterations
+check_hash_dedup       [  50% ] 10 VUs   06.0s/12s
+webpage_batch_ingest • [   0% ] waiting  07.0s
+rate_limit_guard     • [   0% ] waiting  14.0s
+
+running (0m07.0s), 10/28 VUs, 8181 complete and 0 interrupted iterations
+check_hash_dedup       [  58% ] 10 VUs   07.0s/12s
+webpage_batch_ingest • [   0% ] waiting  06.0s
+rate_limit_guard     • [   0% ] waiting  13.0s
+
+running (0m08.0s), 10/28 VUs, 9342 complete and 0 interrupted iterations
+check_hash_dedup       [  67% ] 10 VUs   08.0s/12s
+webpage_batch_ingest • [   0% ] waiting  05.0s
+rate_limit_guard     • [   0% ] waiting  12.0s
+
+running (0m09.0s), 10/28 VUs, 10432 complete and 0 interrupted iterations
+check_hash_dedup       [  75% ] 10 VUs   09.0s/12s
+webpage_batch_ingest • [   0% ] waiting  04.0s
+rate_limit_guard     • [   0% ] waiting  11.0s
+
+running (0m10.0s), 10/28 VUs, 11661 complete and 0 interrupted iterations
+check_hash_dedup       [  83% ] 10 VUs   10.0s/12s
+webpage_batch_ingest • [   0% ] waiting  03.0s
+rate_limit_guard     • [   0% ] waiting  10.0s
+
+running (0m11.0s), 10/28 VUs, 12717 complete and 0 interrupted iterations
+check_hash_dedup       [  92% ] 10 VUs   11.0s/12s
+webpage_batch_ingest • [   0% ] waiting  02.0s
+rate_limit_guard     • [   0% ] waiting  09.0s
+
+running (0m12.0s), 10/28 VUs, 13884 complete and 0 interrupted iterations
+check_hash_dedup       [ 100% ] 10 VUs   12.0s/12s
+webpage_batch_ingest • [   0% ] waiting  01.0s
+rate_limit_guard     • [   0% ] waiting  08.0s
+
+running (0m13.0s), 00/28 VUs, 13898 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s
+webpage_batch_ingest • [   0% ] waiting  00.0s
+rate_limit_guard     • [   0% ] waiting  07.0s
+
+running (0m14.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  06.0s     
+
+running (0m15.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  05.0s     
+
+running (0m16.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  04.0s     
+
+running (0m17.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  03.0s     
+
+running (0m18.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  02.0s     
+
+running (0m19.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  01.0s     
+
+running (0m20.0s), 00/28 VUs, 13958 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs   12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs    00.1s/30s  60/60 shared iters
+rate_limit_guard     • [   0% ] waiting  00.0s     
+
+=== ingest_and_dedup summary ===
+{
+  "benchmark": "ingest_and_dedup",
+  "timestamp": "2026-11-29T11:15:11.009Z",
+  "target": "http://127.0.0.1:8080/direct/v1/ingest/*",
+  "run_tag": "k6bench-1795950890",
+  "check_hash_dedup": {
+    "requests": 13898,
+    "qps": 1158.17,
+    "error_rate": 0,
+    "existing_hits_total": 138980,
+    "duration_ms": {
+      "avg": 8.42,
+      "p50": 6.3,
+      "p95": 21.85,
+      "p99": 35.02,
+      "max": 92.73
+    }
+  },
+  "webpage_ingest_and_ratelimit": {
+    "accepted_202": 30,
+    "deduped_200": 150,
+    "rate_limited_429": 40,
+    "retry_after_headers": 40,
+    "unexpected_errors": 0,
+    "batch_duration_ms": {
+      "avg": 8.15,
+      "p50": 7.96,
+      "p95": 16.24,
+      "p99": 17.79
+    }
+  }
+}
+
+running (0m20.1s), 00/28 VUs, 14118 complete and 0 interrupted iterations
+check_hash_dedup     ✓ [ 100% ] 10 VUs  12s       
+webpage_batch_ingest ✓ [ 100% ] 8 VUs   00.1s/30s  60/60 shared iters
+rate_limit_guard     ✓ [ 100% ] 10 VUs  00.1s/30s  160/160 shared iters

@@ -1,0 +1,32 @@
+{
+  "benchmark": "ingest_and_dedup",
+  "timestamp": "2026-11-29T11:15:11.009Z",
+  "target": "http://127.0.0.1:8080/direct/v1/ingest/*",
+  "run_tag": "k6bench-1795950890",
+  "check_hash_dedup": {
+    "requests": 13898,
+    "qps": 1158.17,
+    "error_rate": 0,
+    "existing_hits_total": 138980,
+    "duration_ms": {
+      "avg": 8.42,
+      "p50": 6.3,
+      "p95": 21.85,
+      "p99": 35.02,
+      "max": 92.73
+    }
+  },
+  "webpage_ingest_and_ratelimit": {
+    "accepted_202": 30,
+    "deduped_200": 150,
+    "rate_limited_429": 40,
+    "retry_after_headers": 40,
+    "unexpected_errors": 0,
+    "batch_duration_ms": {
+      "avg": 8.15,
+      "p50": 7.96,
+      "p95": 16.24,
+      "p99": 17.79
+    }
+  }
+}

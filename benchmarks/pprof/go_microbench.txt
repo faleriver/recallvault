@@ -1,0 +1,17 @@
+=== 50-way Concurrent Hot URL Singleflight Verification ===
+=== RUN   TestSingleflightCoalesces50ConcurrentHotURL
+=== PAUSE TestSingleflightCoalesces50ConcurrentHotURL
+=== CONT  TestSingleflightCoalesces50ConcurrentHotURL
+    ingest_test.go:297: singleflight_50_concurrent: callers=50 upstream_hits=1 wall_ms=81
+--- PASS: TestSingleflightCoalesces50ConcurrentHotURL (0.08s)
+PASS
+ok  	github.com/faleriver/recallvault/services/go-core/internal/ingest	1.107s
+
+=== Pure-Go ThumbnailPool (sync.Pool) Benchmark ===
+goos: linux
+goarch: amd64
+pkg: github.com/faleriver/recallvault/services/go-core/internal/ingest
+cpu: 13th Gen Intel(R) Core(TM) i7-13700HX
+BenchmarkThumbnailPool-24    	     507	   7161726 ns/op	15188600 B/op	      35 allocs/op
+PASS
+ok  	github.com/faleriver/recallvault/services/go-core/internal/ingest	4.542s

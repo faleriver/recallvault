@@ -1,0 +1,32 @@
+{
+  "benchmark": "search_hybrid",
+  "timestamp": "2026-11-29T11:12:50.754Z",
+  "target": "http://127.0.0.1:8080/api/v1/search",
+  "config": {
+    "vus": 4,
+    "steady_duration": "25s",
+    "think_time_s": 0.05,
+    "queries": 14
+  },
+  "requests_total": 526,
+  "qps": 14.94,
+  "error_rate": 0,
+  "hybrid_mode_ratio": 1,
+  "hybrid_responses": 526,
+  "degraded_responses": 0,
+  "http_duration_ms": {
+    "avg": 182.4,
+    "p50": 200.09,
+    "p90": 218.26,
+    "p95": 226.42,
+    "p99": 239.11,
+    "max": 244
+  },
+  "go_server_latency_ms": {
+    "avg": 176.64,
+    "p50": 195,
+    "p95": 221,
+    "p99": 233.75
+  },
+  "avg_hits_per_query": 20
+}

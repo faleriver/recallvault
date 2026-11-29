@@ -341,6 +341,7 @@ func (r *Repo) CreateOrGetItem(ctx context.Context, p CreateItemParams, priority
 			width, height, size_bytes, ingest_status, link_status
 		)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending',$16)
+		ON CONFLICT (user_id, content_hash) DO NOTHING
 		RETURNING id::text, user_id::text, kind, source_channel, title, original_url,
 		          normalized_url, content_hash, storage_key, snapshot_key, thumb_key,
 		          mime_type, width, height, blurhash, size_bytes, ingest_status, link_status, created_at
@@ -354,6 +355,17 @@ func (r *Repo) CreateOrGetItem(ctx context.Context, p CreateItemParams, priority
 		&item.MIMEType, &item.Width, &item.Height, &item.Blurhash, &item.SizeBytes,
 		&item.IngestStatus, &item.LinkStatus, &item.CreatedAt,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Concurrent insert won the (user_id, content_hash) unique index; roll back and return existing item.
+		_ = tx.Rollback(ctx)
+		if lookupErr := r.pool.QueryRow(ctx, `
+			SELECT id::text FROM items WHERE user_id = $1 AND content_hash = $2
+		`, p.UserID, p.ContentHash).Scan(&existingID); lookupErr != nil {
+			return ItemSummary{}, false, fmt.Errorf("lookup conflicted item: %w", lookupErr)
+		}
+		existing, getErr := r.GetItemSummary(ctx, p.UserID, existingID)
+		return existing, true, getErr
+	}
 	if err != nil {
 		return ItemSummary{}, false, fmt.Errorf("insert item: %w", err)
 	}

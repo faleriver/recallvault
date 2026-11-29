@@ -1,0 +1,78 @@
+# ADR-002: PostgreSQL (`pgvector`) and Valkey Streams Over Dedicated Vector DBs and Kafka
+
+- **Status**: Accepted
+- **Date**: 2026-11-29
+- **Decision Makers**: RecallVault Core Engineering
+
+## Context
+
+RecallVault requires three storage and messaging capabilities on a **2C4G single-node host** (`< 1 GiB` total compressed image pull, `< 600 MiB` idle RAM):
+
+1. **Bilingual (ZH + EN) Full-Text Search** over titles, OCR output, sanitized webpage text, and code identifiers (`ECONNREFUSED`, `err_connection_reset`, `NullPointerException`).
+2. **Filtered Dual-Space Vector Recall** combining 384-dim semantic text embeddings (`multilingual-e5-small`) and 768-dim cross-modal visual-text embeddings (`SigLIP 2`), scoped strictly by `user_id` plus optional `kind` and `link_status` filters.
+3. **Priority-Aware Async Ingestion Queue** separating interactive single captures (`< 2 s` P95 target) from high-volume folder/bookmark imports, with crash recovery, dead-letter auditing, rate limiting, and real-time SSE fan-out.
+
+Deploying Elasticsearch + Milvus + Kafka would add 3–5 JVM/distributed processes, consume `> 3 GiB` RAM before ingesting a single item, introduce dual-write consistency bugs between relational metadata and vector indexes, and violate our single-node operational budget.
+
+## Decision
+
+We consolidate relational metadata, bilingual FTS, and dual-space HNSW vector indexing into **PostgreSQL 16 (`pgvector 0.8.7`)**, and consolidate queueing, crash recovery, rate limiting, distributed locks, and SSE fan-out into **Valkey 8** (`valkey:8-alpine`, `192 MiB` `--maxmemory`, `noeviction`, AOF persistence).
+
+### 1. Bilingual FTS Without External Analyzers
+
+Stock PostgreSQL's `to_tsvector('simple', ...)` fails on unsegmented Chinese because it treats entire CJK sentences as single tokens. Rather than maintaining custom C Postgres extensions (`zhparser`/`pg_jieba`), Go runs a pure-Go bilingual tokenizer (`services/go-core/internal/ingest/tokenizer.go`) identically on write and query:
+
+- Emits overlapping CJK bigrams (e.g., `"数据库连接"` -> `数据 据库 库连 连接`).
+- Preserves exact ASCII/code identifiers while also splitting `snake_case`, `kebab-case`, and `camelCase` sub-tokens.
+- Writes space-separated tokens into `item_contents.fts_tokens`, materialized by a `STORED` generated `TSVECTOR` column indexed with `GIN` (`idx_item_contents_fts`).
+- Strips hostile `tsquery` operators (`!`, `(`, `)`, `:`, `*`, `'`, `"`) in `BuildTSQuery`.
+
+### 2. Filtered HNSW With Per-Transaction Iterative Scan and Rank-Only RRF
+
+Standard HNSW post-filtering suffers recall starvation when selective predicates (`user_id`, `kind`, `link_status`) discard most graph neighbors. We address this with three schema and query invariants (`migrations/000001_init.sql`, `internal/search/searcher.go`):
+
+- **Denormalized `user_id` + Partial HNSW Indexes**: `item_embeddings` stores `user_id`, `text_vec VECTOR(384)`, and `image_vec VECTOR(768)` with separate partial HNSW indexes (`WHERE text_vec IS NOT NULL`, `WHERE image_vec IS NOT NULL`).
+- **Dedicated Short Read-Only Transaction per Vector Channel**: In Go's parallel 3-way `errgroup` recall, each vector goroutine opens its own `pgx.ReadOnly` transaction and executes `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` (supported in `pgvector >= 0.8.0`) before `ORDER BY e.<col> <=> $4 LIMIT 50`. Using per-goroutine `SET LOCAL` guarantees transaction-scoped isolation across pooled connections.
+- **Strict Reciprocal Rank Fusion (`k = 60`), Zero Cosine Cutoffs**: SigLIP 2 is trained with a sigmoid contrastive loss rather than softmax InfoNCE; strong cross-modal matches sit at **`0.10–0.17` cosine similarity** (whereas E5-Small matches sit at `0.80–0.88`). Applying a naive `> 0.3` or `> 0.5` cosine cutoff wipes out all visual matches. Instead, we fuse top-50 candidate rankings from FTS, `text_vec`, and `image_vec` strictly by rank (`FuseRRF(k=60)`).
+- **Cold-Model Graceful Degradation**: Interactive `Cmd+K` enforces a `380 ms` deadline on `py-intel.EncodeQuery`. On timeout (e.g., after 10-minute idle model unload), Go immediately returns `search_mode: "fts_degraded"` while spawning **at most one** detached background warmup goroutine (`atomic.Bool` CAS), preventing repeated 380 ms client cancellations from starving model load.
+
+### 3. Valkey Streams Dual-Priority Queues Over Kafka
+
+`services/go-core/internal/queue/streams.go` uses Valkey 8 Streams with a single shared consumer group (`cg:workers`):
+
+- **Two Priority Streams**: `stream:ingest:realtime` (interactive screenshots, `Alt+S`, paste) is drained strictly ahead of `stream:ingest:bulk` (folder drops, `bookmarks.html` imports).
+- **Adaptive RSS Backpressure**: Before reading `stream:ingest:bulk`, Go Worker polls `py-intel.GetWorkerTelemetry`; if subprocess tree RSS exceeds `1250 MiB`, bulk polling pauses while `stream:ingest:realtime` stays responsive.
+- **Crash Recovery & Poison-Pill Isolation**: Workers periodically invoke `XAUTOCLAIM` (`min_idle = 30 s`) to reclaim orphaned Pending Entry List (PEL) jobs left by crashed peers. After 3 failed attempts, items move to `stream:ingest:dlq` and `ingest_jobs.status = 'dlq'` with `XAck`.
+- **Same Valkey Instance, Zero Extra Brokers**: Atomic Lua sliding-window rate limiting (`internal/queue/ratelimit.go`), HDBSCAN distributed mutex (`rv:lock:recluster:<user_id>`), and cross-instance SSE Pub/Sub fan-out reuse the same `valkey:8-alpine` process.
+
+## Empirical Evidence
+
+All metrics measured directly in this repository (`benchmarks/onnx/spike_baseline.json`, `benchmarks/k6/`, and live stack telemetry):
+
+- **SigLIP 2 vs. E5-Small Cosine Calibration** (`benchmarks/onnx/spike_baseline.json`):
+  - E5-Small cross-lingual (ZH query -> EN error log): **`0.8608`** vs. unrelated **`0.7280`**.
+  - SigLIP 2 EN (`"dark terminal error screenshot with red border"`): **`0.1734`** vs. unrelated **`0.0232`** (**7.5x margin**).
+  - SigLIP 2 ZH (`"蓝天黄太阳绿草地"`): **`0.1048`** vs. unrelated **`0.0291`** (**3.6x margin**).
+- **Live Bilingual Hybrid Search (`benchmarks/k6/search_hybrid.js`, 85 items, 4 VUs, 526 requests)**:
+  - **`14.94 QPS`**, **`0.00%` error rate**, **`100.0%` `mode=hybrid`** (`526/526`, zero FTS degradation once warm).
+  - End-to-end HTTP latency: **P50 `200.09 ms`**, **P95 `226.42 ms`**, **P99 `239.11 ms`** (Go server P50 `195 ms`, P95 `221 ms`, P99 `233.75 ms`; single-request warm EN search `66–68 ms`, ZH search `168 ms`).
+  - Cold-start resilience verified live: first request after 10-minute idle unload returned `search_mode: "fts_degraded"` in `391 ms` while detached background warmup completed in `~4.1 s`.
+- **Resource Footprint** (`deploy/docker-compose.yml`):
+  - `pgvector/pgvector:pg16` idle RAM: **`30.67 MiB`** (`153.1 MiB` compressed pull); `valkey:8-alpine` idle RAM: **`5.57 MiB`** (`16.6 MiB` compressed pull).
+  - Concurrent `XAUTOCLAIM` recovery, DLQ routing, and atomic Lua rate-limit enforcement verified under `CGO_ENABLED=1 go test -race` and live `k6` burst testing.
+
+## Trade-offs & Migration Thresholds
+
+### Trade-offs Accepted
+
+- **CJK Bigram Index Size**: Overlapping bigrams produce ~2x more lexemes per Chinese paragraph than morphological segmentation and can introduce rare cross-word boundary false positives. In practice, RRF fusion with E5-Small (`384d`) demotes bigram-only false hits well below true semantic matches, while eliminating native C tokenizer deployment risk.
+- **HNSW Memory Residency in PostgreSQL**: pgvector HNSW graphs perform best when hot graph pages stay in `shared_buffers` / OS page cache. On 2C4G (`shared_buffers=128MB`), up to ~50k–100k personal items fit comfortably; beyond that, index build time and RAM pressure rise noticeably.
+- **Valkey Streams Retention Semantics**: Unlike Kafka, Valkey Streams are RAM-backed (bounded by `192 MiB` `maxmemory`) and lack multi-consumer independent log replay across days. RecallVault only requires work-queue delivery (`cg:workers`), short-lived PEL recovery, and a small DLQ; durable audit history lives in PostgreSQL `ingest_jobs`.
+
+### Quantified Migration Thresholds
+
+| Subsystem | Stay on Current Design | Migrate When Exceeding | Target Architecture |
+| :--- | :--- | :--- | :--- |
+| **Vector Search (`pgvector`)** | `< 200,000` vectors per node (`< 1.5 GiB` HNSW graph RAM), single-digit to low-tens QPS | `> 500,000` vectors, `> 100` concurrent search QPS, or HNSW P99 recall latency `> 150 ms` on Postgres | Dedicated vector engine (**Qdrant** or **Milvus**) fed asynchronously via transactional outbox from Go Worker |
+| **Full-Text Search (PG GIN)** | `< 500,000` documents, personal/team vaults | `> 1,000,000` documents, complex faceted aggregations, or need for custom synonyms/BM25 field boosting | **Meilisearch** or **OpenSearch** synchronized via Go Worker |
+| **Queueing (Valkey Streams)** | `< 2,000` ingest msgs/sec, transient work queue (`< 100k` backlog), single consumer group | `> 10,000` msgs/sec, multi-day replayable event log, or multiple independent downstream analytical consumers | **NATS JetStream** or **Kafka/Redpanda** replacing `queue.StreamsQueue` behind Go's queue interface |

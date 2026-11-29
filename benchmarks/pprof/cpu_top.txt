@@ -1,0 +1,36 @@
+Fetching profile over HTTP from http://127.0.0.1:6060/debug/pprof/profile?seconds=15
+Saved profile in /tmp/rv-pprof-v0Rqy0/pprof.server.samples.cpu.001.pb.gz
+File: server
+Build ID: 1419e705539653c64449fe4abae0ef862401baca
+Type: cpu
+Time: 2026-11-29 19:17:25 CST
+Duration: 15s, Total samples = 64.66s (431.03%)
+Showing nodes accounting for 59.98s, 92.76% of 64.66s total
+Dropped 580 nodes (cum <= 0.32s)
+Showing top 25 nodes out of 83
+      flat  flat%   sum%        cum   cum%
+    19.11s 29.55% 29.55%     19.15s 29.62%  golang.org/x/image/draw.(*kernelScaler).scaleX_RGBA
+     8.91s 13.78% 43.33%     14.19s 21.95%  image/png.filterPaeth
+     7.12s 11.01% 54.35%      7.66s 11.85%  golang.org/x/image/draw.(*kernelScaler).scaleY_RGBA_Src
+     5.25s  8.12% 62.47%      5.26s  8.13%  image/png.abs (inline)
+     4.13s  6.39% 68.85%     23.31s 36.05%  image/png.(*decoder).readImagePass
+     3.17s  4.90% 73.76%      3.17s  4.90%  runtime.memclrNoHeapPointers
+     2.20s  3.40% 77.16%      2.20s  3.40%  hash/adler32.update
+     1.26s  1.95% 79.11%      3.96s  6.12%  image/jpeg.(*encoder).writeBlock
+     1.26s  1.95% 81.05%      1.26s  1.95%  internal/runtime/syscall/linux.Syscall6
+     1.14s  1.76% 82.82%      1.15s  1.78%  image.(*RGBA).Opaque
+     1.09s  1.69% 84.50%      1.09s  1.69%  image/jpeg.div (inline)
+     0.88s  1.36% 85.86%      1.75s  2.71%  image/jpeg.rgbaToYCbCr
+     0.87s  1.35% 87.21%      0.87s  1.35%  image/color.RGBToYCbCr
+     0.52s   0.8% 88.01%      0.52s   0.8%  golang.org/x/image/draw.ftou (inline)
+     0.50s  0.77% 88.79%      0.50s  0.77%  runtime.memmove
+     0.43s  0.67% 89.45%      0.43s  0.67%  runtime.madvise
+     0.39s   0.6% 90.06%      0.48s  0.74%  compress/flate.(*decompressor).huffSym
+     0.37s  0.57% 90.63%      0.55s  0.85%  image/jpeg.(*encoder).emit
+     0.28s  0.43% 91.06%      1.28s  1.98%  compress/flate.(*decompressor).huffmanBlock
+     0.27s  0.42% 91.48%      0.39s   0.6%  image/jpeg.fdctCols
+     0.24s  0.37% 91.85%      0.33s  0.51%  image/jpeg.fdctRows
+     0.19s  0.29% 92.14%      0.49s  0.76%  runtime.scanObject
+     0.18s  0.28% 92.42%      0.54s  0.84%  image/jpeg.(*encoder).emitHuff (inline)
+     0.16s  0.25% 92.67%      0.83s  1.28%  image/jpeg.(*encoder).emitHuffRLE
+     0.06s 0.093% 92.76%      0.37s  0.57%  compress/flate.(*decompressor).readHuffman

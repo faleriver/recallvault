@@ -148,6 +148,10 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	var wg sync.WaitGroup
 
+	if _, err := startPprofServer(ctx, cfg.PprofAddr, logger, &wg); err != nil {
+		return err
+	}
+
 	// Start Valkey Streams worker + background auto-clustering + anti-rot 404 dead-link checker in "all" or "worker" mode.
 	if cfg.Mode == "all" || cfg.Mode == "worker" {
 		worker := queue.NewWorker(queue.WorkerConfig{

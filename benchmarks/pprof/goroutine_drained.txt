@@ -1,0 +1,149 @@
+=== Goroutine count & stacks (debug=1) after load drain ===
+goroutine profile: total 18
+3 @ 0x49022a 0x41c96e 0x41c4b2 0x87c5cd 0x4975c1
+#	0x87c5cc	google.golang.org/grpc/internal/grpcsync.(*CallbackSerializer).run+0x10c	google.golang.org/grpc@v1.85.0/internal/grpcsync/callback_serializer.go:114
+
+1 @ 0x4224e9 0x4923f8 0x7b2e73 0x4975c1
+#	0x4923f7	os/signal.signal_recv+0x97	runtime/sigqueue.go:152
+#	0x7b2e72	os/signal.loop+0x12		os/signal/signal_unix.go:23
+
+1 @ 0x44ba71 0x48effd 0x92c531 0x92c205 0x929169 0x1221d94 0x12227dc 0x786aa9 0x78868f 0x7a978e 0x784ddc 0x4975c1
+#	0x92c530	runtime/pprof.writeRuntimeProfile+0xb0	runtime/pprof/pprof.go:848
+#	0x92c204	runtime/pprof.writeGoroutine+0x44	runtime/pprof/pprof.go:781
+#	0x929168	runtime/pprof.(*Profile).WriteTo+0x148	runtime/pprof/pprof.go:405
+#	0x1221d93	net/http/pprof.handler.ServeHTTP+0x553	net/http/pprof/pprof.go:272
+#	0x12227db	net/http/pprof.Index+0xdb		net/http/pprof/pprof.go:391
+#	0x786aa8	net/http.HandlerFunc.ServeHTTP+0x28	net/http/server.go:2362
+#	0x78868e	net/http.(*ServeMux).ServeHTTP+0x1ce	net/http/server.go:2927
+#	0x7a978d	net/http.serverHandler.ServeHTTP+0x8d	net/http/server.go:3440
+#	0x784ddb	net/http.(*conn).serve+0x6db		net/http/server.go:2161
+
+1 @ 0x49022a 0x41c96e 0x41c492 0x122943f 0x4975c1
+#	0x122943e	main.run.func8+0x7e	github.com/faleriver/recallvault/services/go-core/cmd/server/main.go:232
+
+1 @ 0x49022a 0x41c96e 0x41c492 0x122a71f 0x4975c1
+#	0x122a71e	main.startPprofServer.func1+0x7e	github.com/faleriver/recallvault/services/go-core/cmd/server/pprof.go:52
+
+1 @ 0x49022a 0x44ef57 0x48f425 0x5016c7 0x502748 0x502736 0x621605 0x630e25 0x9dbd05 0x6ec303 0x6ec432 0x9c32e5 0x9ceccd 0x9ceb25 0xb00fdb 0xb8ad92 0x9d9b9e 0xb003fa 0xb8b2be 0xb8b2a6 0x4975c1
+#	0x48f424	internal/poll.runtime_pollWait+0x84							runtime/netpoll.go:351
+#	0x5016c6	internal/poll.(*pollDesc).wait+0x26							internal/poll/fd_poll_runtime.go:84
+#	0x502747	internal/poll.(*pollDesc).waitRead+0x2a7						internal/poll/fd_poll_runtime.go:89
+#	0x502735	internal/poll.(*FD).Read+0x295								internal/poll/fd_unix.go:170
+#	0x621604	net.(*netFD).Read+0x24									net/fd_posix.go:68
+#	0x630e24	net.(*conn).Read+0x44									net/net.go:196
+#	0x9dbd04	github.com/redis/go-redis/v9/internal/pool.(*deadlineReader).Read+0x24			github.com/redis/go-redis/v9@v9.24.1/internal/pool/context_deadline.go:42
+#	0x6ec302	bufio.(*Reader).fill+0x102								bufio/bufio.go:113
+#	0x6ec431	bufio.(*Reader).Peek+0x51								bufio/bufio.go:152
+#	0x9c32e4	github.com/redis/go-redis/v9/internal/proto.(*Reader).PeekReplyType+0x44		github.com/redis/go-redis/v9@v9.24.1/internal/proto/reader.go:184
+#	0x9ceccc	github.com/redis/go-redis/v9/push.(*Processor).processPendingNotifications+0xcc		github.com/redis/go-redis/v9@v9.24.1/push/processor.go:127
+#	0x9ceb24	github.com/redis/go-redis/v9/push.(*Processor).ProcessPendingNotifications+0x64		github.com/redis/go-redis/v9@v9.24.1/push/processor.go:65
+#	0xb00fda	github.com/redis/go-redis/v9.(*PubSub).processPendingPushNotificationWithReader+0x15a	github.com/redis/go-redis/v9@v9.24.1/pubsub.go:776
+#	0xb8ad91	github.com/redis/go-redis/v9.(*PubSub).ReceiveTimeout.func1+0x51			github.com/redis/go-redis/v9@v9.24.1/pubsub.go:567
+#	0x9d9b9d	github.com/redis/go-redis/v9/internal/pool.(*Conn).WithReader+0x2fd			github.com/redis/go-redis/v9@v9.24.1/internal/pool/conn.go:1342
+#	0xb003f9	github.com/redis/go-redis/v9.(*PubSub).ReceiveTimeout+0x1d9				github.com/redis/go-redis/v9@v9.24.1/pubsub.go:565
+#	0xb8b2bd	github.com/redis/go-redis/v9.(*PubSub).Receive+0x7d					github.com/redis/go-redis/v9@v9.24.1/pubsub.go:622
+#	0xb8b2a5	github.com/redis/go-redis/v9.(*channel).initMsgChan.func1+0x65				github.com/redis/go-redis/v9@v9.24.1/pubsub.go:918
+
+1 @ 0x49022a 0x44ef57 0x48f425 0x5016c7 0x50615d 0x50614b 0x6232a9 0x63975b 0x638a70 0x789f79 0x122a4fd 0x4975c1
+#	0x48f424	internal/poll.runtime_pollWait+0x84		runtime/netpoll.go:351
+#	0x5016c6	internal/poll.(*pollDesc).wait+0x26		internal/poll/fd_poll_runtime.go:84
+#	0x50615c	internal/poll.(*pollDesc).waitRead+0x27c	internal/poll/fd_poll_runtime.go:89
+#	0x50614a	internal/poll.(*FD).Accept+0x26a		internal/poll/fd_unix.go:618
+#	0x6232a8	net.(*netFD).accept+0x28			net/fd_unix.go:149
+#	0x63975a	net.(*TCPListener).accept+0x1a			net/tcpsock_posix.go:159
+#	0x638a6f	net.(*TCPListener).Accept+0x2f			net/tcpsock.go:387
+#	0x789f78	net/http.(*Server).Serve+0x378			net/http/server.go:3578
+#	0x122a4fc	main.startPprofServer.func2+0x7c		github.com/faleriver/recallvault/services/go-core/cmd/server/pprof.go:61
+
+1 @ 0x49022a 0x44ef57 0x48f425 0x5016c7 0x50615d 0x50614b 0x6232a9 0x63975b 0x638a70 0x789f79 0x789b11 0x1228c52 0x1226ed6 0x455f67 0x4975c1
+#	0x48f424	internal/poll.runtime_pollWait+0x84		runtime/netpoll.go:351
+#	0x5016c6	internal/poll.(*pollDesc).wait+0x26		internal/poll/fd_poll_runtime.go:84
+#	0x50615c	internal/poll.(*pollDesc).waitRead+0x27c	internal/poll/fd_poll_runtime.go:89
+#	0x50614a	internal/poll.(*FD).Accept+0x26a		internal/poll/fd_unix.go:618
+#	0x6232a8	net.(*netFD).accept+0x28			net/fd_unix.go:149
+#	0x63975a	net.(*TCPListener).accept+0x1a			net/tcpsock_posix.go:159
+#	0x638a6f	net.(*TCPListener).Accept+0x2f			net/tcpsock.go:387
+#	0x789f78	net/http.(*Server).Serve+0x378			net/http/server.go:3578
+#	0x789b10	net/http.(*Server).ListenAndServe+0x70		net/http/server.go:3489
+#	0x1228c51	main.run+0x1c91					github.com/faleriver/recallvault/services/go-core/cmd/server/main.go:241
+#	0x1226ed5	main.main+0x475					github.com/faleriver/recallvault/services/go-core/cmd/server/main.go:48
+#	0x455f66	runtime.main+0x426				runtime/proc.go:302
+
+1 @ 0x49022a 0x44ef57 0x48f425 0x5016c7 0x506be7 0x506bd0 0x634a76 0x8e5527 0x8e57f3 0x4f6c83 0x8d5a85 0x8d5a53 0x8d60e7 0x907785 0x8faae6 0x4975c1
+#	0x48f424	internal/poll.runtime_pollWait+0x84								runtime/netpoll.go:351
+#	0x5016c6	internal/poll.(*pollDesc).wait+0x26								internal/poll/fd_poll_runtime.go:84
+#	0x506be6	internal/poll.(*pollDesc).waitRead+0x126							internal/poll/fd_poll_runtime.go:89
+#	0x506bcf	internal/poll.(*FD).RawRead+0x10f								internal/poll/fd_unix.go:715
+#	0x634a75	net.(*rawConn).Read+0x35									net/rawconn.go:44
+#	0x8e5526	google.golang.org/grpc/internal/transport/readyreader.(*nonBlockingReader).ReadOnReady+0xa6	google.golang.org/grpc@v1.85.0/internal/transport/readyreader/ready_reader.go:114
+#	0x8e57f2	google.golang.org/grpc/internal/transport/readyreader.(*bufReadyReader).Read+0x172		google.golang.org/grpc@v1.85.0/internal/transport/readyreader/ready_reader.go:221
+#	0x4f6c82	io.ReadAtLeast+0x82										io/io.go:335
+#	0x8d5a84	io.ReadFull+0x64										io/io.go:354
+#	0x8d5a52	golang.org/x/net/http2.readFrameHeader+0x32							golang.org/x/net@v0.63.0/http2/frame.go:250
+#	0x8d60e6	golang.org/x/net/http2.(*Framer).ReadFrameHeader+0x66						golang.org/x/net@v0.63.0/http2/frame.go:513
+#	0x907784	google.golang.org/grpc/internal/transport.(*framer).readFrame+0x44				google.golang.org/grpc@v1.85.0/internal/transport/http_util.go:504
+#	0x8faae5	google.golang.org/grpc/internal/transport.(*http2Client).reader+0x185				google.golang.org/grpc@v1.85.0/internal/transport/http2_client.go:1757
+
+1 @ 0x49022a 0x468517 0x109f188 0x10a231a 0x4975c1
+#	0x109f187	github.com/jackc/pgx/v5/pgxpool.(*Pool).backgroundHealthCheck+0xc7	github.com/jackc/pgx/v5@v5.13.0/pgxpool/pool.go:523
+#	0x10a2319	github.com/jackc/pgx/v5/pgxpool.NewWithConfig.func5+0x79		github.com/jackc/pgx/v5@v5.13.0/pgxpool/pool.go:350
+
+1 @ 0x49022a 0x468517 0x7b31bc 0x4975c1
+#	0x7b31bb	os/signal.NotifyContext.func1+0x7b	os/signal/signal.go:304
+
+1 @ 0x49022a 0x468517 0x8e84ea 0x8e8c98 0x90d51b 0x4975c1
+#	0x8e84e9	google.golang.org/grpc/internal/transport.(*controlBuffer).get+0x109	google.golang.org/grpc@v1.85.0/internal/transport/controlbuf.go:496
+#	0x8e8c97	google.golang.org/grpc/internal/transport.(*loopyWriter).run+0x77	google.golang.org/grpc@v1.85.0/internal/transport/controlbuf.go:672
+#	0x90d51a	google.golang.org/grpc/internal/transport.NewHTTP2Client.func6+0xda	google.golang.org/grpc@v1.85.0/internal/transport/http2_client.go:492
+
+1 @ 0x49022a 0x468517 0x916199 0x4975c1
+#	0x916198	google.golang.org/grpc/internal/resolver/dns.(*dnsResolver).watcher+0x1f8	google.golang.org/grpc@v1.85.0/internal/resolver/dns/dns_resolver.go:224
+
+1 @ 0x49022a 0x468517 0xb8b0b8 0x4975c1
+#	0xb8b0b7	github.com/redis/go-redis/v9.(*channel).initHealthCheck.func1+0xb7	github.com/redis/go-redis/v9@v9.24.1/pubsub.go:882
+
+1 @ 0x49022a 0x468517 0xf1b91c 0x1229ef7 0x4975c1
+#	0xf1b91b	github.com/faleriver/recallvault/services/go-core/internal/realtime.(*Hub).RunPubSubBridge+0x25b	github.com/faleriver/recallvault/services/go-core/internal/realtime/sse.go:155
+#	0x1229ef6	main.run.func7+0x76											github.com/faleriver/recallvault/services/go-core/cmd/server/main.go:202
+
+1 @ 0x4abe65 0x4aa038 0x5026b4 0x50269f 0x5025e1 0x621605 0x630e25 0x77e892 0x4975c1
+#	0x4abe64	syscall.Syscall+0x24				syscall/syscall_linux.go:74
+#	0x4aa037	syscall.read+0x37				syscall/zsyscall_linux_amd64.go:736
+#	0x5026b3	syscall.Read+0x213				syscall/syscall_unix.go:183
+#	0x50269e	internal/poll.ignoringEINTRIO+0x1fe		internal/poll/fd_unix.go:743
+#	0x5025e0	internal/poll.(*FD).Read+0x140			internal/poll/fd_unix.go:166
+#	0x621604	net.(*netFD).Read+0x24				net/fd_posix.go:68
+#	0x630e24	net.(*conn).Read+0x44				net/net.go:196
+#	0x77e891	net/http.(*connReader).backgroundRead+0x31	net/http/server.go:742
+
+
+=== go tool pprof -top goroutine ===
+Fetching profile over HTTP from http://127.0.0.1:6060/debug/pprof/goroutine
+Saved profile in /tmp/rv-pprof-v0Rqy0/pprof.server.goroutine.001.pb.gz
+File: server
+Build ID: 1419e705539653c64449fe4abae0ef862401baca
+Type: goroutine
+Time: 2026-11-29 19:17:48 CST
+Showing nodes accounting for 18, 100% of 18 total
+Showing top 20 nodes out of 76
+      flat  flat%   sum%        cum   cum%
+        15 83.33% 83.33%         15 83.33%  runtime.gopark
+         1  5.56% 88.89%          1  5.56%  runtime.goroutineProfileWithLabels
+         1  5.56% 94.44%          1  5.56%  runtime.notetsleepg
+         1  5.56%   100%          1  5.56%  syscall.Syscall
+         0     0%   100%          1  5.56%  bufio.(*Reader).Peek
+         0     0%   100%          1  5.56%  bufio.(*Reader).fill
+         0     0%   100%          1  5.56%  github.com/faleriver/recallvault/services/go-core/internal/realtime.(*Hub).RunPubSubBridge
+         0     0%   100%          1  5.56%  github.com/jackc/pgx/v5/pgxpool.(*Pool).backgroundHealthCheck
+         0     0%   100%          1  5.56%  github.com/jackc/pgx/v5/pgxpool.NewWithConfig.func5
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9.(*PubSub).Receive (inline)
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9.(*PubSub).ReceiveTimeout
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9.(*PubSub).ReceiveTimeout.func1
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9.(*PubSub).processPendingPushNotificationWithReader
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9.(*channel).initHealthCheck.func1
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9.(*channel).initMsgChan.func1
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9/internal/pool.(*Conn).WithReader
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9/internal/pool.(*deadlineReader).Read
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9/internal/proto.(*Reader).PeekReplyType
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9/push.(*Processor).ProcessPendingNotifications
+         0     0%   100%          1  5.56%  github.com/redis/go-redis/v9/push.(*Processor).processPendingNotifications
