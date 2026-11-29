@@ -28,6 +28,12 @@ type Config struct {
 	StreamClaimIdle            time.Duration
 	WorkerBatchSize            int64
 	RateLimitPerMinute         int
+	OTELEndpoint               string
+	OTELServiceName            string
+	LinkCheckInterval          time.Duration
+	LinkCheckCooldown          time.Duration
+	AutoClusterInterval        time.Duration
+	AutoClusterMinBatch        int
 }
 
 // LoadFromEnv loads configuration with safe 2C4G defaults and validates Mode.
@@ -60,6 +66,12 @@ func LoadFromEnv(modeOverride string) (Config, error) {
 		StreamClaimIdle:            time.Duration(envInt("STREAM_CLAIM_IDLE_SECONDS", 30)) * time.Second,
 		WorkerBatchSize:            envInt64("WORKER_BATCH_SIZE", 8),
 		RateLimitPerMinute:         envInt("RATE_LIMIT_PER_MIN", 180),
+		OTELEndpoint:               envStr("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
+		OTELServiceName:            envStr("OTEL_SERVICE_NAME", "recallvault-go-"+mode),
+		LinkCheckInterval:          time.Duration(envInt("LINK_CHECK_INTERVAL_SECONDS", 600)) * time.Second,
+		LinkCheckCooldown:          time.Duration(envInt("LINK_CHECK_COOLDOWN_SECONDS", 86400)) * time.Second,
+		AutoClusterInterval:        time.Duration(envInt("AUTO_CLUSTER_INTERVAL_SECONDS", 900)) * time.Second,
+		AutoClusterMinBatch:        envInt("AUTO_CLUSTER_MIN_BATCH", 5),
 	}
 	if cfg.ThumbWorkers < 1 {
 		cfg.ThumbWorkers = 1

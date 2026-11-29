@@ -16,13 +16,16 @@ import (
 
 	intelv1 "github.com/faleriver/recallvault/services/go-core/gen/intel/v1"
 	"github.com/faleriver/recallvault/services/go-core/internal/api"
+	"github.com/faleriver/recallvault/services/go-core/internal/cluster"
 	"github.com/faleriver/recallvault/services/go-core/internal/config"
 	"github.com/faleriver/recallvault/services/go-core/internal/ingest"
+	"github.com/faleriver/recallvault/services/go-core/internal/linkcheck"
 	"github.com/faleriver/recallvault/services/go-core/internal/queue"
 	"github.com/faleriver/recallvault/services/go-core/internal/realtime"
 	"github.com/faleriver/recallvault/services/go-core/internal/search"
 	"github.com/faleriver/recallvault/services/go-core/internal/seed"
 	"github.com/faleriver/recallvault/services/go-core/internal/storage"
+	"github.com/faleriver/recallvault/services/go-core/internal/telemetry"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -60,6 +63,20 @@ func validateMode(mode string) error {
 }
 
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	otelShutdown, otelActive, err := telemetry.Init(ctx, cfg.OTELServiceName, cfg.OTELEndpoint)
+	if err != nil {
+		logger.Warn("opentelemetry init failed; continuing with noop tracer", "error", err)
+	} else {
+		defer func() {
+			sCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = otelShutdown(sCtx)
+		}()
+		if otelActive {
+			logger.Info("opentelemetry OTLP tracing enabled", "service", cfg.OTELServiceName, "endpoint", cfg.OTELEndpoint)
+		}
+	}
+
 	pool, err := storage.OpenPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("init postgres: %w", err)
@@ -84,6 +101,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	grpcConn, err := grpc.NewClient(
 		cfg.PythonGRPCAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(telemetry.UnaryClientInterceptor()),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(maxGRPCMsgSize),
 			grpc.MaxCallSendMsgSize(maxGRPCMsgSize),
@@ -101,8 +119,17 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return fmt.Errorf("ensure valkey consumer groups: %w", err)
 	}
 	hub := realtime.NewHub(rdb, logger)
-
 	thumbs := ingest.NewThumbnailPool(cfg.ThumbWorkers)
+	clusterSvc := cluster.NewService(cluster.Config{
+		Store:        repo,
+		Intel:        intelClient,
+		Redis:        rdb,
+		Hub:          hub,
+		Logger:       logger,
+		DemoMode:     cfg.DemoMode,
+		AutoInterval: cfg.AutoClusterInterval,
+		AutoMinBatch: cfg.AutoClusterMinBatch,
+	})
 
 	if cfg.DemoMode {
 		demoUser, err := repo.EnsureDemoUser(ctx)
@@ -121,7 +148,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	var wg sync.WaitGroup
 
-	// Start Valkey Streams worker in "all" or "worker" mode.
+	// Start Valkey Streams worker + background auto-clustering + anti-rot 404 dead-link checker in "all" or "worker" mode.
 	if cfg.Mode == "all" || cfg.Mode == "worker" {
 		worker := queue.NewWorker(queue.WorkerConfig{
 			Queue:               streamsQueue,
@@ -133,6 +160,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			BatchSize:           cfg.WorkerBatchSize,
 			ClaimIdle:           cfg.StreamClaimIdle,
 			BackpressureRSSByte: cfg.WorkerBackpressureRSSBytes,
+			OnItemsReady:        clusterSvc.RecordIngested,
 		})
 		wg.Add(1)
 		go func() {
@@ -140,6 +168,25 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			if err := worker.Run(ctx); err != nil {
 				logger.Error("worker loop stopped with error", "error", err)
 			}
+		}()
+
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			clusterSvc.RunAutoLoop(ctx)
+		}()
+
+		linkChecker := linkcheck.NewChecker(linkcheck.Config{
+			Store:    repo,
+			Hub:      hub,
+			Logger:   logger,
+			Interval: cfg.LinkCheckInterval,
+			Cooldown: cfg.LinkCheckCooldown,
+		})
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			linkChecker.Run(ctx)
 		}()
 	}
 
@@ -164,6 +211,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			Searcher: search.NewSearcher(repo, intelClient, cfg.SearchEncodeTimeout, logger),
 			Hub:      hub,
 			Intel:    intelClient,
+			Cluster:  clusterSvc,
 			Logger:   logger,
 		})
 

@@ -12,8 +12,11 @@ import (
 	"github.com/faleriver/recallvault/services/go-core/internal/ingest"
 	"github.com/faleriver/recallvault/services/go-core/internal/realtime"
 	"github.com/faleriver/recallvault/services/go-core/internal/storage"
+	"github.com/faleriver/recallvault/services/go-core/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -36,11 +39,13 @@ const (
 
 // IngestMessage represents one queued item delivered from Valkey Streams.
 type IngestMessage struct {
-	Stream   string
-	ID       string
-	ItemID   string
-	UserID   string
-	Priority int16
+	Stream      string
+	ID          string
+	ItemID      string
+	UserID      string
+	Priority    int16
+	Traceparent string
+	Tracestate  string
 }
 
 // StreamsQueue manages dual-priority Valkey Streams enqueueing, consumer group setup, and XAUTOCLAIM.
@@ -64,19 +69,27 @@ func (q *StreamsQueue) EnsureGroups(ctx context.Context) error {
 	return nil
 }
 
-// Enqueue publishes an ingestion job onto either the realtime or bulk stream.
+// Enqueue publishes an ingestion job onto either the realtime or bulk stream,
+// propagating W3C traceparent/tracestate fields when OpenTelemetry tracing is active.
 func (q *StreamsQueue) Enqueue(ctx context.Context, priority int16, itemID, userID string) (string, error) {
 	stream := StreamRealtime
 	if priority == PriorityBulk {
 		stream = StreamBulk
 	}
+	values := map[string]any{
+		"item_id":  itemID,
+		"user_id":  userID,
+		"priority": priority,
+	}
+	if tp, ts := telemetry.InjectTraceFields(ctx); tp != "" {
+		values["traceparent"] = tp
+		if ts != "" {
+			values["tracestate"] = ts
+		}
+	}
 	return q.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: stream,
-		Values: map[string]any{
-			"item_id":  itemID,
-			"user_id":  userID,
-			"priority": priority,
-		},
+		Values: values,
 	}).Result()
 }
 
@@ -168,12 +181,16 @@ func parseStreamMessages(stream string, raw []redis.XMessage) []IngestMessage {
 		if itemID == "" {
 			continue
 		}
+		tp, _ := m.Values["traceparent"].(string)
+		ts, _ := m.Values["tracestate"].(string)
 		out = append(out, IngestMessage{
-			Stream:   stream,
-			ID:       m.ID,
-			ItemID:   itemID,
-			UserID:   userID,
-			Priority: prio,
+			Stream:      stream,
+			ID:          m.ID,
+			ItemID:      itemID,
+			UserID:      userID,
+			Priority:    prio,
+			Traceparent: tp,
+			Tracestate:  ts,
 		})
 	}
 	return out
@@ -192,6 +209,7 @@ type Worker struct {
 	batchSize           int64
 	claimIdle           time.Duration
 	backpressureRSSByte uint64
+	onItemsReady        func(userID string, count int)
 }
 
 // WorkerConfig configures a Go ingestion worker.
@@ -206,6 +224,7 @@ type WorkerConfig struct {
 	BatchSize           int64
 	ClaimIdle           time.Duration
 	BackpressureRSSByte uint64
+	OnItemsReady        func(userID string, count int)
 }
 
 // NewWorker initializes a Streams Worker.
@@ -236,6 +255,7 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		batchSize:           cfg.BatchSize,
 		claimIdle:           cfg.ClaimIdle,
 		backpressureRSSByte: cfg.BackpressureRSSByte,
+		onItemsReady:        cfg.OnItemsReady,
 	}
 }
 
@@ -322,10 +342,43 @@ func (w *Worker) Run(ctx context.Context) error {
 }
 
 // processMessages executes one batch using a detached drain context so graceful shutdown
-// never leaves a half-committed item in PostgreSQL.
+// never leaves a half-committed item in PostgreSQL, preserving W3C trace context from Valkey Streams.
 func (w *Worker) processMessages(msgs []IngestMessage) {
-	drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	baseCtx := context.Background()
+	var extraLinks []trace.Link
+	parentFound := false
+	for _, m := range msgs {
+		if m.Traceparent == "" {
+			continue
+		}
+		extracted := telemetry.ExtractTraceFields(context.Background(), m.Traceparent, m.Tracestate)
+		if !parentFound {
+			baseCtx = extracted
+			parentFound = true
+		} else if sc := trace.SpanContextFromContext(extracted); sc.IsValid() {
+			extraLinks = append(extraLinks, trace.Link{SpanContext: sc})
+		}
+	}
+
+	drainCtx, cancel := context.WithTimeout(baseCtx, 2*time.Minute)
 	defer cancel()
+
+	if telemetry.IsEnabled() {
+		spanOpts := []trace.SpanStartOption{
+			trace.WithSpanKind(trace.SpanKindConsumer),
+			trace.WithAttributes(
+				attribute.String("messaging.system", "valkey_streams"),
+				attribute.String("messaging.consumer", w.consumerID),
+				attribute.Int("messaging.batch.size", len(msgs)),
+			),
+		}
+		if len(extraLinks) > 0 {
+			spanOpts = append(spanOpts, trace.WithLinks(extraLinks...))
+		}
+		var span trace.Span
+		drainCtx, span = telemetry.Tracer().Start(drainCtx, "worker.process_batch", spanOpts...)
+		defer span.End()
+	}
 
 	type loadedMsg struct {
 		msg      IngestMessage
@@ -405,6 +458,7 @@ func (w *Worker) processMessages(msgs []IngestMessage) {
 		resultsByID[r.GetItemId()] = r
 	}
 
+	readyByUser := make(map[string]int)
 	for _, b := range batch {
 		res, ok := resultsByID[b.detail.ID]
 		if !ok {
@@ -465,6 +519,12 @@ func (w *Worker) processMessages(msgs []IngestMessage) {
 			IngestStatus: "ready",
 			OCRPreview:   ocrPrev,
 		})
+		readyByUser[b.detail.UserID]++
+	}
+	if w.onItemsReady != nil {
+		for uid, count := range readyByUser {
+			w.onItemsReady(uid, count)
+		}
 	}
 }
 

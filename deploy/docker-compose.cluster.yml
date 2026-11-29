@@ -1,0 +1,195 @@
+# Horizontal cluster split deployment:
+#   go-gateway (--mode=gateway) + scaled go-worker (--mode=worker, replicas=2)
+# Optional distributed tracing:
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 docker compose -f deploy/docker-compose.cluster.yml --profile observability up -d
+name: recallvault-cluster
+
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile.cluster:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - web
+      - go-gateway
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+
+  web:
+    build:
+      context: ../apps/web
+    restart: unless-stopped
+    environment:
+      - GO_INTERNAL_URL=http://go-gateway:8081
+      - SESSION_SECRET=${SESSION_SECRET:-dev-session-secret-change-me-32bytes}
+      - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - INTERNAL_SECRET=${INTERNAL_API_SECRET:-${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}}
+      - DEMO_MODE=${DEMO_MODE:-false}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-web
+    depends_on:
+      - go-gateway
+    deploy:
+      resources:
+        limits:
+          memory: 300M
+
+  go-gateway:
+    build:
+      context: ../services/go-core
+    restart: unless-stopped
+    command: ["--mode=gateway"]
+    environment:
+      - HTTP_ADDR=:8081
+      - DATABASE_URL=postgres://recall:${DB_PASSWORD:-recall_dev_pass}@postgres:5432/recall?sslmode=disable
+      - REDIS_URL=redis://redis:6379/0
+      - PYTHON_GRPC_ADDR=py-intel:50051
+      - STORAGE_DIR=/data/blobs
+      - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - INTERNAL_SECRET=${INTERNAL_API_SECRET:-${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}}
+      - DEMO_MODE=${DEMO_MODE:-false}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-go-gateway
+    volumes:
+      - recall_blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  go-worker:
+    build:
+      context: ../services/go-core
+    restart: unless-stopped
+    command: ["--mode=worker"]
+    environment:
+      - DATABASE_URL=postgres://recall:${DB_PASSWORD:-recall_dev_pass}@postgres:5432/recall?sslmode=disable
+      - REDIS_URL=redis://redis:6379/0
+      - PYTHON_GRPC_ADDR=py-intel:50051
+      - STORAGE_DIR=/data/blobs
+      - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
+      - INTERNAL_SECRET=${INTERNAL_API_SECRET:-${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}}
+      - DEMO_MODE=${DEMO_MODE:-false}
+      - LINK_CHECK_INTERVAL_SECONDS=${LINK_CHECK_INTERVAL_SECONDS:-600}
+      - AUTO_CLUSTER_INTERVAL_SECONDS=${AUTO_CLUSTER_INTERVAL_SECONDS:-900}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-go-worker
+    volumes:
+      - recall_blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      py-intel:
+        condition: service_started
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 192M
+
+  py-intel:
+    build:
+      context: ../services/py-intel
+    restart: unless-stopped
+    environment:
+      - GRPC_ADDR=0.0.0.0:50051
+      - MODEL_CACHE_DIR=/data/models
+      - IDLE_UNLOAD_SECONDS=${IDLE_UNLOAD_SECONDS:-600}
+      - ONNX_INTRA_THREADS=${ONNX_INTRA_THREADS:-2}
+      - TEXT_MAX_BATCH=${TEXT_MAX_BATCH:-16}
+      - VISION_MAX_BATCH=${VISION_MAX_BATCH:-4}
+      - MAX_OCR_IMAGE_DIM=${MAX_OCR_IMAGE_DIM:-1600}
+      - MALLOC_ARENA_MAX=2
+      - HF_ENDPOINT=${HF_ENDPOINT:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-py-intel
+    volumes:
+      - recall_models:/data/models
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=80
+    environment:
+      - POSTGRES_USER=recall
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-recall_dev_pass}
+      - POSTGRES_DB=recall
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recall -d recall"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  redis:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command:
+      - valkey-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 224M
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - MEMORY_MAX_TRACES=5000
+    ports:
+      - "${JAEGER_UI_PORT:-16686}:16686"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  recall_blobs:
+  recall_models:
+  pg_data:
+  redis_data:

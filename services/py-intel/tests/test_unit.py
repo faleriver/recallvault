@@ -298,3 +298,44 @@ async def test_spawn_worker_telemetry_crash_recovery_and_idle_unload() -> None:
 
 def test_worker_crashed_error_type() -> None:
     assert issubclass(WorkerCrashedError, RuntimeError)
+
+
+def test_otel_noop_by_default_and_grpc_traceparent_propagation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import otel_tracing
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    assert otel_tracing.init_tracing() is False
+    assert otel_tracing.is_enabled() is False
+
+    # Enable with in-memory span exporter to verify W3C traceparent extraction from gRPC metadata
+    from opentelemetry import propagate, trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(otel_tracing, "_ENABLED", True)
+    monkeypatch.setattr(otel_tracing, "_TRACER", provider.get_tracer("test"))
+    monkeypatch.setattr(otel_tracing, "_PROPAGATE", propagate)
+    monkeypatch.setattr(otel_tracing, "_SPAN_KIND_SERVER", trace.SpanKind.SERVER)
+
+    trace_id_hex = "4bf92f3577b34da6a3ce929d0e0e4736"
+    parent_span_hex = "00f067aa0ba902b7"
+
+    class _FakeGrpcCtx:
+        def invocation_metadata(self) -> list[tuple[str, str]]:
+            return [("traceparent", f"00-{trace_id_hex}-{parent_span_hex}-01")]
+
+    with otel_tracing.grpc_span("py_intel.AnalyzeBatch", _FakeGrpcCtx(), {"batch.size": 2}):
+        pass
+
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1
+    assert f"{spans[0].context.trace_id:032x}" == trace_id_hex
+    assert spans[0].parent is not None
+    assert f"{spans[0].parent.span_id:016x}" == parent_span_hex
+    provider.shutdown()

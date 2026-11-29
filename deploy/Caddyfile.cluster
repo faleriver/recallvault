@@ -1,0 +1,15 @@
+:80 {
+	encode zstd gzip
+
+	# Cluster split data plane: large uploads, blobs, and SSE route straight to go-gateway (--mode=gateway)
+	handle /direct/* {
+		reverse_proxy go-gateway:8081 {
+			flush_interval -1
+		}
+	}
+
+	# Control plane & UI route to Next.js standalone server
+	handle {
+		reverse_proxy web:3000
+	}
+}

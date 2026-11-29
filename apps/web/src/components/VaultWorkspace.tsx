@@ -56,8 +56,10 @@ type ActiveFilter =
 
 interface SSEPayload {
   type: string;
-  item_id: string;
-  ingest_status: ItemSummary["ingest_status"];
+  item_id?: string;
+  ingest_status?: ItemSummary["ingest_status"];
+  link_status?: ItemSummary["link_status"];
+  cluster_count?: number;
   ocr_preview?: string;
 }
 
@@ -198,12 +200,14 @@ export function VaultWorkspace({
         const handleStatusEvent = (ev: MessageEvent) => {
           try {
             const payload = JSON.parse(ev.data) as SSEPayload;
+            if (!payload.item_id) return;
             setItems((prev) =>
               prev.map((item) =>
                 item.id === payload.item_id
                   ? {
                       ...item,
-                      ingest_status: payload.ingest_status,
+                      ingest_status: payload.ingest_status ?? item.ingest_status,
+                      link_status: payload.link_status ?? item.link_status,
                       ocr_text_preview: payload.ocr_preview || item.ocr_text_preview,
                     }
                   : item,
@@ -214,9 +218,23 @@ export function VaultWorkspace({
           }
         };
 
+        const handleClustersUpdated = async () => {
+          try {
+            const cRes = await fetch("/api/v1/clusters", { credentials: "same-origin" });
+            if (cRes.ok) {
+              const next = (await cRes.json()) as AutoCluster[];
+              setClusters(next);
+            }
+          } catch {
+            // Ignore transient refresh failure
+          }
+        };
+
         es.addEventListener("item.processing", handleStatusEvent);
         es.addEventListener("item.ready", handleStatusEvent);
         es.addEventListener("item.failed", handleStatusEvent);
+        es.addEventListener("item.link_status", handleStatusEvent);
+        es.addEventListener("clusters.updated", handleClustersUpdated);
         es.onerror = () => {
           setSseConnected(false);
           es?.close();
@@ -354,7 +372,12 @@ export function VaultWorkspace({
       if (res.ok) {
         const next = (await res.json()) as AutoCluster[];
         setClusters(next);
-        showToast(`HDBSCAN updated ${next.length} topic clusters`);
+        showToast(`HDBSCAN discovered ${next.length} auto-topics`);
+      } else if (res.status === 429) {
+        const retry = res.headers.get("Retry-After") || "60";
+        showToast(`Demo cooldown active — try re-clustering again in ${retry}s`);
+      } else if (res.status === 409) {
+        showToast("Auto-clustering is already running in background");
       } else {
         showToast("Reclustering requires embedded items and py-intel online");
       }
@@ -661,20 +684,71 @@ export function VaultWorkspace({
           </div>
         </header>
 
-        {/* Active Filter Pill Bar */}
-        <div className="flex items-center justify-between border-b border-zinc-200/70 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800/60 dark:text-zinc-400">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-zinc-800 dark:text-zinc-200">
-              {filter.type === "all" && "All Fragments"}
-              {filter.type === "kind" && `${filter.kind[0].toUpperCase()}${filter.kind.slice(1)}s`}
-              {filter.type === "dead_404" && "Dead Links (404 Anti-Rot Archive)"}
-              {filter.type === "cluster" && `Cluster: ${filter.label}`}
+        {/* Active Filter Pill Bar + Auto-Topic Quick Chips */}
+        <div className="flex flex-col gap-2 border-b border-zinc-200/70 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800/60 dark:text-zinc-400">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                {filter.type === "all" && "All Fragments"}
+                {filter.type === "kind" && `${filter.kind[0].toUpperCase()}${filter.kind.slice(1)}s`}
+                {filter.type === "dead_404" && "Dead Links (404 Anti-Rot Archive)"}
+                {filter.type === "cluster" && `Auto-Topic: ${filter.label}`}
+              </span>
+              <span className="font-mono text-[11px]">({items.length} loaded)</span>
+              {filter.type !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => handleFilterChange({ type: "all" })}
+                  className="rounded-full border border-zinc-200 px-2 py-0.5 text-[10px] font-medium text-zinc-500 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-zinc-700 dark:text-zinc-400"
+                >
+                  Clear filter
+                </button>
+              )}
+            </div>
+            <span className="hidden text-[11px] sm:inline">
+              Tip: <kbd className="rounded border border-zinc-300 px-1 font-mono text-[10px] dark:border-zinc-700">Ctrl+V</kbd> pastes screenshots or URLs directly to Go
             </span>
-            <span className="font-mono text-[11px]">({items.length} loaded)</span>
           </div>
-          <span className="hidden text-[11px] sm:inline">
-            Tip: <kbd className="rounded border border-zinc-300 px-1 font-mono text-[10px] dark:border-zinc-700">Ctrl+V</kbd> pastes screenshots or URLs directly to Go
-          </span>
+
+          {clusters.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                <Sparkles className="h-3 w-3 text-indigo-400" />
+                Topics:
+              </span>
+              <button
+                type="button"
+                onClick={() => handleFilterChange({ type: "all" })}
+                className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                  filter.type === "all"
+                    ? "border-indigo-500 bg-indigo-500/10 font-medium text-indigo-600 dark:text-indigo-300"
+                    : "border-zinc-200 text-zinc-500 hover:border-zinc-300 dark:border-zinc-800 dark:text-zinc-400"
+                }`}
+              >
+                All
+              </button>
+              {clusters.map((c) => {
+                const active = filter.type === "cluster" && filter.clusterId === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() =>
+                      handleFilterChange({ type: "cluster", clusterId: c.id, label: c.label })
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                      active
+                        ? "border-indigo-500 bg-indigo-500/15 font-medium text-indigo-600 dark:text-indigo-300"
+                        : "border-zinc-200 text-zinc-600 hover:border-indigo-400/50 dark:border-zinc-800 dark:text-zinc-300"
+                    }`}
+                  >
+                    <span className="max-w-[180px] truncate">{c.label}</span>
+                    <span className="font-mono text-[10px] opacity-70">{c.item_count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* 60fps Virtualized Masonry Grid */}

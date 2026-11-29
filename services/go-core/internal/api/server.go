@@ -19,6 +19,7 @@ import (
 
 	intelv1 "github.com/faleriver/recallvault/services/go-core/gen/intel/v1"
 	"github.com/faleriver/recallvault/services/go-core/internal/auth"
+	"github.com/faleriver/recallvault/services/go-core/internal/cluster"
 	"github.com/faleriver/recallvault/services/go-core/internal/config"
 	"github.com/faleriver/recallvault/services/go-core/internal/ingest"
 	"github.com/faleriver/recallvault/services/go-core/internal/queue"
@@ -26,6 +27,7 @@ import (
 	"github.com/faleriver/recallvault/services/go-core/internal/search"
 	"github.com/faleriver/recallvault/services/go-core/internal/seed"
 	"github.com/faleriver/recallvault/services/go-core/internal/storage"
+	"github.com/faleriver/recallvault/services/go-core/internal/telemetry"
 )
 
 // Server wires all RecallVault HTTP endpoints behind Go 1.22+ stdlib ServeMux.
@@ -41,6 +43,7 @@ type Server struct {
 	hub      *realtime.Hub
 	tickets  *auth.TicketSigner
 	intel    intelv1.IntelligenceServiceClient
+	cluster  *cluster.Service
 	logger   *slog.Logger
 	mux      *http.ServeMux
 }
@@ -57,6 +60,7 @@ type Dependencies struct {
 	Searcher *search.Searcher
 	Hub      *realtime.Hub
 	Intel    intelv1.IntelligenceServiceClient
+	Cluster  *cluster.Service
 	Logger   *slog.Logger
 }
 
@@ -65,6 +69,16 @@ func NewServer(deps Dependencies) *Server {
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
+	}
+	clusterSvc := deps.Cluster
+	if clusterSvc == nil && deps.Intel != nil && deps.Repo != nil {
+		clusterSvc = cluster.NewService(cluster.Config{
+			Store:    deps.Repo,
+			Intel:    deps.Intel,
+			Hub:      deps.Hub,
+			Logger:   logger,
+			DemoMode: deps.Config.DemoMode,
+		})
 	}
 	s := &Server{
 		cfg:      deps.Config,
@@ -78,6 +92,7 @@ func NewServer(deps Dependencies) *Server {
 		hub:      deps.Hub,
 		tickets:  auth.NewTicketSigner(deps.Config.TicketSecret),
 		intel:    deps.Intel,
+		cluster:  clusterSvc,
 		logger:   logger,
 		mux:      http.NewServeMux(),
 	}
@@ -85,9 +100,9 @@ func NewServer(deps Dependencies) *Server {
 	return s
 }
 
-// Handler returns the root http.Handler.
+// Handler returns the root http.Handler wrapped with zero-overhead optional OpenTelemetry middleware.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return telemetry.HTTPMiddleware(s.mux)
 }
 
 func (s *Server) registerRoutes() {
@@ -1116,52 +1131,22 @@ func (s *Server) handleRecluster(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
 		return
 	}
-	if s.intel == nil {
+	if s.cluster == nil {
 		writeError(w, http.StatusServiceUnavailable, "intel_unavailable", "py-intel gRPC unavailable")
 		return
 	}
-	points, err := s.repo.ListItemVectorsForClustering(r.Context(), p.UserID)
+	clusters, err := s.cluster.ReclusterUser(r.Context(), p.UserID, 3, true)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		switch {
+		case errors.Is(err, cluster.ErrReclusterInProgress):
+			writeError(w, http.StatusConflict, "recluster_in_progress", err.Error())
+		case errors.Is(err, cluster.ErrReclusterCooldown):
+			w.Header().Set("Retry-After", strconv.Itoa(s.cluster.DemoCooldownSeconds()))
+			writeError(w, http.StatusTooManyRequests, "demo_recluster_cooldown", "Please wait a moment before re-running HDBSCAN clustering in public Demo Mode")
+		default:
+			writeError(w, http.StatusBadGateway, "recluster_failed", err.Error())
+		}
 		return
-	}
-	pbPoints := make([]*intelv1.VectorPoint, 0, len(points))
-	for _, pt := range points {
-		pbPoints = append(pbPoints, &intelv1.VectorPoint{
-			ItemId:    pt.ItemID,
-			Vec:       pt.TextVec,
-			TitleHint: pt.TitleHint,
-		})
-	}
-	rcCtx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-	resp, err := s.intel.ReclusterItems(rcCtx, &intelv1.ReclusterItemsRequest{
-		Points:         pbPoints,
-		MinClusterSize: 3,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "recluster_failed", err.Error())
-		return
-	}
-	writes := make([]storage.ClusterWrite, 0, len(resp.GetClusters()))
-	for _, c := range resp.GetClusters() {
-		writes = append(writes, storage.ClusterWrite{
-			Label:       c.GetSuggestedLabel(),
-			CentroidVec: c.GetCentroidVec(),
-			ItemIDs:     c.GetItemIds(),
-		})
-	}
-	if err := s.repo.ReplaceUserClusters(r.Context(), p.UserID, writes); err != nil {
-		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
-		return
-	}
-	clusters, err := s.repo.ListClusters(r.Context(), p.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
-		return
-	}
-	if clusters == nil {
-		clusters = []storage.AutoCluster{}
 	}
 	writeJSON(w, http.StatusOK, clusters)
 }

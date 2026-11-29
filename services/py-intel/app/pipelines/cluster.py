@@ -13,6 +13,24 @@ from app.pipelines.embed import l2_normalize
 
 _STOPWORDS = frozenset(
     {
+        "on",
+        "in",
+        "of",
+        "to",
+        "by",
+        "at",
+        "vs",
+        "as",
+        "or",
+        "is",
+        "be",
+        "an",
+        "no",
+        "up",
+        "if",
+        "it",
+        "we",
+        "do",
         "the",
         "and",
         "for",
@@ -26,6 +44,11 @@ _STOPWORDS = frozenset(
         "why",
         "what",
         "when",
+        "over",
+        "under",
+        "via",
+        "per",
+        "all",
         "http",
         "https",
         "www",
@@ -36,9 +59,24 @@ _STOPWORDS = frozenset(
         "screenshot",
         "image",
         "untitled",
+        "guide",
+        "notes",
+        "note",
+        "post",
+        "article",
+        "archived",
+        "snapshot",
+        "demo",
+        "check",
+        "test",
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "error_shot",
     }
 )
-_TOKEN_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_+-]{1,24}|[\u4e00-\u9fff]{2,8}")
+_TOKEN_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_.+-]{1,32}|[\u4e00-\u9fff]{2,16}")
 
 
 @dataclass(frozen=True)
@@ -59,15 +97,27 @@ class ClusterResult:
 def _suggest_label(titles: list[str], vectors: np.ndarray, centroid: np.ndarray) -> str:
     """Generate a concise bilingual topic label from cluster titles and centroid proximity."""
     counts: Counter[str] = Counter()
+    display_forms: dict[str, Counter[str]] = {}
     for title in titles:
+        seen_in_title: set[str] = set()
         for tok in _TOKEN_RE.findall(title):
-            key = tok.lower() if tok.isascii() else tok
-            if key not in _STOPWORDS:
+            clean = tok.strip("._-+")
+            if len(clean) < 2:
+                continue
+            key = clean.lower() if clean.isascii() else clean
+            if key in _STOPWORDS:
+                continue
+            display_forms.setdefault(key, Counter())[clean] += 1
+            if key not in seen_in_title:
                 counts[key] += 1
+                seen_in_title.add(key)
 
-    if counts:
-        top_terms = [term for term, _ in counts.most_common(3)]
-        label = " / ".join(top_terms)
+    # Prefer terms appearing across >=2 items in the cluster; fallback to top frequency
+    repeated = [(term, cnt) for term, cnt in counts.most_common() if cnt >= 2]
+    chosen_keys = [term for term, _ in (repeated[:3] if repeated else counts.most_common(3))]
+    if chosen_keys:
+        pretty = [display_forms[k].most_common(1)[0][0] for k in chosen_keys]
+        label = " / ".join(pretty)
         return label[:64]
 
     # Fallback: title of the item closest to the cluster centroid
@@ -92,10 +142,12 @@ def recluster_vectors(
     matrix = l2_normalize(matrix)
 
     # Euclidean distance on unit-normalized vectors is strictly monotonic with cosine distance.
+    # "leaf" selection yields finer, cohesive topic clusters on personal vaults (50-10k items).
     clusterer = HDBSCAN(
         min_cluster_size=effective_min_size,
-        min_samples=max(1, min(effective_min_size, 2)),
+        min_samples=1,
         metric="euclidean",
+        cluster_selection_method="leaf",
         copy=True,
     )
     labels = clusterer.fit_predict(matrix)

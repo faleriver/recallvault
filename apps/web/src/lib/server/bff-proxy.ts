@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getGoInternalUrl, goInternalFetch, resolveServerAuth } from "./go-client";
+import { getGoInternalUrl, goInternalFetch, resolveServerAuth, tracedGoFetch } from "./go-client";
 
 /**
  * Proxies lightweight JSON control-plane API calls from Next.js BFF to go-core.
@@ -22,20 +22,22 @@ export async function proxyJsonToGo(
     res = await goInternalFetch(goPath, init, auth.userId);
   } else {
     // DEMO_MODE zero-login user: call go-core without X-Internal-Secret so Go resolves EnsureDemoUser
-    res = await fetch(`${getGoInternalUrl()}${goPath}`, {
-      ...init,
-      cache: "no-store",
-    });
+    res = await tracedGoFetch(`${getGoInternalUrl()}${goPath}`, init);
   }
 
   if (res.status === 204) {
     return new NextResponse(null, { status: 204 });
   }
   const text = await res.text();
+  const respHeaders: Record<string, string> = {
+    "Content-Type": res.headers.get("Content-Type") || "application/json; charset=utf-8",
+  };
+  const retryAfter = res.headers.get("Retry-After");
+  if (retryAfter) {
+    respHeaders["Retry-After"] = retryAfter;
+  }
   return new NextResponse(text, {
     status: res.status,
-    headers: {
-      "Content-Type": res.headers.get("Content-Type") || "application/json; charset=utf-8",
-    },
+    headers: respHeaders,
   });
 }

@@ -18,10 +18,12 @@ const (
 
 // Event represents a real-time server-sent notification pushed to a user's open tabs.
 type Event struct {
-	Type         string `json:"type"` // "item.created" | "item.processing" | "item.ready" | "item.failed"
+	Type         string `json:"type"` // "item.created" | "item.processing" | "item.ready" | "item.failed" | "item.link_status" | "clusters.updated"
 	UserID       string `json:"user_id"`
-	ItemID       string `json:"item_id"`
-	IngestStatus string `json:"ingest_status"`
+	ItemID       string `json:"item_id,omitempty"`
+	IngestStatus string `json:"ingest_status,omitempty"`
+	LinkStatus   string `json:"link_status,omitempty"`
+	ClusterCount int    `json:"cluster_count,omitempty"`
 	OCRPreview   string `json:"ocr_preview,omitempty"`
 	ErrorMessage string `json:"error_message,omitempty"`
 }

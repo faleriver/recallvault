@@ -23,8 +23,10 @@ services:
       - GO_INTERNAL_URL=http://go-core:8081
       - SESSION_SECRET=${SESSION_SECRET:-dev-session-secret-change-me-32bytes}
       - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
-      - INTERNAL_SECRET=${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}
+      - INTERNAL_SECRET=${INTERNAL_API_SECRET:-${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}}
       - DEMO_MODE=${DEMO_MODE:-false}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-web
     depends_on:
       - go-core
     deploy:
@@ -44,8 +46,12 @@ services:
       - PYTHON_GRPC_ADDR=py-intel:50051
       - STORAGE_DIR=/data/blobs
       - TICKET_SECRET=${TICKET_SECRET:-dev-ticket-secret-change-me-32bytes}
-      - INTERNAL_SECRET=${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}
+      - INTERNAL_SECRET=${INTERNAL_API_SECRET:-${INTERNAL_SECRET:-dev-internal-secret-change-me-32b}}
       - DEMO_MODE=${DEMO_MODE:-false}
+      - LINK_CHECK_INTERVAL_SECONDS=${LINK_CHECK_INTERVAL_SECONDS:-600}
+      - AUTO_CLUSTER_INTERVAL_SECONDS=${AUTO_CLUSTER_INTERVAL_SECONDS:-900}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-go-core
     volumes:
       - recall_blobs:/data/blobs
     depends_on:
@@ -72,6 +78,8 @@ services:
       - MAX_OCR_IMAGE_DIM=${MAX_OCR_IMAGE_DIM:-1600}
       - MALLOC_ARENA_MAX=2
       - HF_ENDPOINT=${HF_ENDPOINT:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=recallvault-py-intel
     volumes:
       - recall_models:/data/models
     deploy:

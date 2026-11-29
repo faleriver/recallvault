@@ -990,6 +990,101 @@ func (r *Repo) ReplaceUserClusters(ctx context.Context, userID string, clusters 
 	return tx.Commit(ctx)
 }
 
+// LinkCheckCandidate holds the minimal item metadata needed for periodic dead-link probing.
+type LinkCheckCandidate struct {
+	ID                string
+	UserID            string
+	OriginalURL       string
+	LinkStatus        string
+	IngestStatus      string
+	LinkCheckFailures int
+}
+
+// ListDueLinkChecks returns items with an original_url that have never been checked or
+// whose last_checked_at is older than cooldown, ordered oldest-checked first.
+func (r *Repo) ListDueLinkChecks(ctx context.Context, cooldown time.Duration, limit int) ([]LinkCheckCandidate, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 25
+	}
+	cutoff := time.Now().UTC().Add(-cooldown)
+	rows, err := r.pool.Query(ctx, `
+		SELECT id::text, user_id::text, original_url, link_status, ingest_status, link_check_failures
+		FROM items
+		WHERE original_url IS NOT NULL
+		  AND original_url <> ''
+		  AND ingest_status = 'ready'
+		  AND (last_checked_at IS NULL OR last_checked_at < $1)
+		ORDER BY last_checked_at ASC NULLS FIRST, created_at ASC
+		LIMIT $2
+	`, cutoff, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []LinkCheckCandidate
+	for rows.Next() {
+		var c LinkCheckCandidate
+		if err := rows.Scan(&c.ID, &c.UserID, &c.OriginalURL, &c.LinkStatus, &c.IngestStatus, &c.LinkCheckFailures); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// UpdateLinkCheckResult updates link_status, consecutive failure count, and last_checked_at.
+func (r *Repo) UpdateLinkCheckResult(ctx context.Context, itemID, newStatus string, failures int) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE items
+		SET link_status = $2,
+		    link_check_failures = $3,
+		    last_checked_at = NOW(),
+		    updated_at = NOW()
+		WHERE id = $1
+	`, itemID, newStatus, failures)
+	return err
+}
+
+// ListUsersNeedingRecluster returns users who have at least minItems text embeddings
+// and either have no auto_clusters yet or have newer embeddings since their last cluster update.
+func (r *Repo) ListUsersNeedingRecluster(ctx context.Context, minItems int, staleAfter time.Duration) ([]string, error) {
+	if minItems < 3 {
+		minItems = 3
+	}
+	staleCutoff := time.Now().UTC().Add(-staleAfter)
+	rows, err := r.pool.Query(ctx, `
+		SELECT e.user_id::text
+		FROM item_embeddings e
+		LEFT JOIN (
+			SELECT user_id, MAX(updated_at) AS last_clustered_at
+			FROM auto_clusters
+			GROUP BY user_id
+		) c ON c.user_id = e.user_id
+		WHERE e.text_vec IS NOT NULL
+		GROUP BY e.user_id, c.last_clustered_at
+		HAVING COUNT(*) >= $1
+		   AND (
+		       c.last_clustered_at IS NULL
+		       OR MAX(e.updated_at) > c.last_clustered_at
+		       OR c.last_clustered_at < $2
+		   )
+	`, minItems, staleCutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var userIDs []string
+	for rows.Next() {
+		var uid string
+		if err := rows.Scan(&uid); err != nil {
+			return nil, err
+		}
+		userIDs = append(userIDs, uid)
+	}
+	return userIDs, rows.Err()
+}
+
 func attachDerivedURLs(item *ItemSummary) {
 	if item.ThumbKey != nil && *item.ThumbKey != "" {
 		u := fmt.Sprintf("/direct/v1/blobs/%s/thumb", item.ID)

@@ -157,9 +157,46 @@ Implemented zero-friction local screenshot syncing and authenticated DOM snapsho
 
 ---
 
-## Next Up — Step 3 (Anti-Rot Dead-Link Checker, Cluster Split, Observability, Benchmarks & ADRs)
-1. **Dead-link 404 periodic checker worker** (SSRF-safe HEAD/GET fallback, consecutive-failure state machine marking `link_status='dead_404'`, SSE notification).
-2. **`deploy/docker-compose.cluster.yml`** (`--mode=gateway` + `--mode=worker` horizontal split + optional OpenTelemetry tracing/observability profile) and **`deploy/install.sh`** one-command installer.
-3. **`benchmarks/k6/`, `benchmarks/pprof/`**, and **4 English ADRs** (`docs/adr/001..004`) plus polished open-source `README.md`.
+### Step 3a — HDBSCAN Auto-Clustering Loop, 404 Anti-Rot Checker, Cluster Split, Optional OTel & `install.sh`
+Completed all zero-manual-organization intelligence loops, anti-rot dead-link monitoring, horizontal cluster split, zero-overhead OpenTelemetry tracing across all three runtimes, and idempotent one-command deployment:
+- **HDBSCAN Zero-Organization Auto-Clustering (`services/go-core/internal/cluster/service.go`, `services/py-intel/app/pipelines/cluster.py`, `apps/web/src/components/VaultWorkspace.tsx`)**:
+  - Added distributed Redis/Valkey lock (`rv:lock:recluster:<user_id>` with Lua safe unlock) preventing concurrent recluster storms (`409 Conflict`), plus gentle `DEMO_MODE` cooldown (`429 Too Many Requests` with `Retry-After` propagated through Next.js BFF).
+  - Atomic single-transaction Postgres replacement of `auto_clusters` + `item_clusters` followed by `clusters.updated` SSE broadcast.
+  - Added debounced post-batch automatic triggering (`RecordIngested` hook in `queue.Worker`) and periodic stale-cluster sweep loop in `--mode=all` / `--mode=worker`.
+  - Refined `HDBSCAN` (`cluster_selection_method="leaf"`, case-preserving bilingual topic labels, unbroken CJK tokens) and enhanced `VaultWorkspace.tsx` with Auto-Topic filter chips, clear-filter pill, live `clusters.updated` SSE refresh, and `429`/`409` handling.
+- **Anti-Rot 404 Dead-Link Periodic Checker (`services/go-core/internal/linkcheck/checker.go`, `migrations/000002_link_check_failures.sql`)**:
+  - Low-priority background worker in `--mode=all` / `--mode=worker` querying items with `original_url` past cooldown via `idx_items_link_check`, enforcing polite per-domain spacing and mandatory `ingest.NewSSRFSafeHTTPClient` protection.
+  - Automatic `HEAD` → bounded `GET` (`4 KiB` `io.LimitReader`) fallback on `405`/`501`.
+  - Strict anti-false-positive state machine: `2xx`/`3xx` → `alive` (resets failures); **`403`/`429` anti-bot/WAF NEVER marks `dead_404`**; `5xx`/network errors → `unreachable`; `404`/`410` transitions to `dead_404` only after consecutive confirmation (`ConfirmThreshold=2`) and broadcasts real-time `item.link_status` SSE updates to live UI cards.
+- **Cluster Split + Optional Zero-Overhead OpenTelemetry (`deploy/docker-compose.cluster.yml`, `deploy/Caddyfile.cluster`, `internal/telemetry/otel.go`, `app/otel_tracing.py`, `apps/web/src/instrumentation.ts`)**:
+  - Split single Go binary into `go-gateway` (`--mode=gateway`) and 2× `go-worker` (`--mode=worker`) with optional `--profile observability` (`jaegertracing/all-in-one:1.62.0`, OTLP `:4318`, Query UI `:16686`).
+  - Default mode (`OTEL_EXPORTER_OTLP_ENDPOINT` unset) stays strictly Noop across Go, Python (lazy import skipped), and Next.js (`0 KB` client JS leak verified).
+  - Enabled mode propagates W3C `traceparent` across **Next.js BFF → Go Gateway HTTP → Valkey Streams message fields → Go Worker → Python gRPC metadata**.
+- **Idempotent One-Command Installer (`deploy/install.sh`)**:
+  - Validates Docker & Compose v2, creates `0600` `.env` with strong random `DB_PASSWORD`, `SESSION_SECRET`, `TICKET_SECRET`, `INTERNAL_API_SECRET` (`umask 077`), strictly preserves existing secrets on repeat runs, supports `--demo` / `--cluster` / `--observability` / `--port`, and polls `/direct/v1/health` until `200 OK`.
+
+#### Verified Step 3a Gates & Live Benchmarks
+- **Gate (a) — Live 85-Item Bilingual HDBSCAN Auto-Clustering on `:8080`**:
+  - `POST /api/v1/clusters/recluster` discovered **20 cohesive bilingual Auto-Topics** (`Memory`, `ECONNREFUSED`, `HDBSCAN / Density-Based / Clustering`, `SigLIP / Multilingual / Vision-Language`, `ONNX / Runtime / session.disable_prepacking`, `Docker / OverlayFS / 避坑`, `Web / Worker / 离线计算`, `Go / 并发模式 / 有界协程池防止图片解码`, etc.) ✅
+  - Verified `GET /api/v1/items?cluster_id=...` exact item-count filtering and SSR HTML rendering of Auto-Topics ✅
+- **Gate (b) — Live Cluster Split (`go-gateway` + 2× `go-worker`) + Jaeger Single-TraceID Verification (`:18080` + `:16686`)**:
+  - Booted 9-container cluster (`go-gateway`, 2× `go-worker`, `web`, `edge`, `py-intel`, `postgres`, `redis`, `jaeger`) in **`6.7s`** with `DEMO_MODE=true` (`/setup` blocked `403`, 2nd recluster `429` with `Retry-After: 60`) ✅
+  - Single Jaeger Ingest TraceID (`f570017935b3005d64973ac5ab6a39fd`, 4 spans) spanned **`recallvault-go-gateway` → Valkey Streams → `recallvault-go-worker` → `recallvault-py-intel` (`py_intel.AnalyzeBatch`)** ✅
+  - Single Jaeger Search TraceID (`7793bf9cd39c6140808c364957cbcc09`, 9 spans) spanned **`recallvault-web` → `recallvault-go-gateway` → `recallvault-py-intel` (`py_intel.EncodeQuery`)** ✅
+- **Gate (c) — `deploy/install.sh` Idempotency + Default Single-Node Idle RAM**:
+  - Live 2× `./deploy/install.sh --demo --port 18081` verified `perm=600`, `idempotent=YES` (identical `.env` SHA-256 across repeat runs), and `/direct/v1/health` HTTP `200` polling ✅
+  - Default single-node 6-container idle RAM (OTel Noop): **`153.8 MiB`** (`edge 17.42 + web 54.85 + go-core 8.38 + py-intel 36.92 + postgres 30.67 + redis 5.57`, target `< 250 MiB` ✅)
+- **Full Monorepo `make check`**: `buf lint` 0 issues, `golangci-lint` 0 issues, Go no-cgo + `-race` all PASS (including `internal/telemetry`, `internal/cluster`, `internal/linkcheck`), Python `ruff` 0 issues + `9/9 pytest` PASS, Next.js `tsc`/`eslint`/`build` PASS (`0 B` OTel & Shiki client bundle leak), Extension `4/4` PASS ✅
+
+---
+
+## Next Up — Step 3b (Real Benchmarks, 4 English ADRs & Open-Source Release Polish)
+1. **Real Benchmarks (`benchmarks/k6/`, `benchmarks/pprof/`)**: live `k6` hybrid-search & concurrent-ingestion load tests + Go `pprof` CPU/heap/goroutine profiling under load with measured P50/P95/P99 & memory numbers.
+2. **4 English ADRs (`docs/adr/001..004`)**:
+   - ADR-001: Three-Runtime Physical Boundaries (`Next.js` BFF + `Go` Data Plane + `Python` ONNX Pool)
+   - ADR-002: PostgreSQL (`pgvector` Filtered HNSW + Bilingual FTS + RRF) over Elasticsearch/Milvus
+   - ADR-003: Valkey Streams Dual-Priority Queue (`XAUTOCLAIM` + Adaptive Backpressure) over Kafka
+   - ADR-004: Pure-Go `CGO_ENABLED=0` JPEG Thumbnail Pool & Subprocess ONNX Memory Reclamation (`sentencepiece` + `os._exit`)
+3. **Open-Source Release `README.md` & Final Verification Audit**.
 
 
