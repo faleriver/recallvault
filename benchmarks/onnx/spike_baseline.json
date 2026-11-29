@@ -1,0 +1,71 @@
+{
+  "date": "2026-11-29",
+  "hardware": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "cpu_threads_host": 24,
+    "onnx_intra_threads": 2,
+    "onnx_inter_threads": 1,
+    "malloc_arena_max": 2,
+    "execution_provider": "CPUExecutionProvider",
+    "arena_extend_strategy": "kSameAsRequested"
+  },
+  "runtime_versions": {
+    "python": "3.12.15",
+    "onnxruntime": "1.32.0",
+    "rapidocr_onnxruntime": "1.4.4",
+    "opencv_python_headless": "5.1.0.95",
+    "tokenizers": "0.23.3"
+  },
+  "models": {
+    "text_embedding": {
+      "repo": "Xenova/multilingual-e5-small",
+      "file": "onnx/model_quantized.onnx",
+      "disk_mb": 113,
+      "tokenizer_mb": 17,
+      "dim": 384
+    },
+    "cross_modal_vision": {
+      "repo": "onnx-community/siglip2-base-patch16-224-ONNX",
+      "file": "onnx/vision_model_quantized.onnx",
+      "disk_mb": 91,
+      "dim": 768,
+      "note": "NEVER use vision_model_int8.onnx due to ConvInteger CPU EP incompatibility"
+    },
+    "cross_modal_text": {
+      "repo": "onnx-community/siglip2-base-patch16-224-ONNX",
+      "file": "onnx/text_model_quantized.onnx",
+      "disk_mb": 271,
+      "tokenizer_mb": 33,
+      "dim": 768
+    },
+    "total_cache_disk_mb": 523
+  },
+  "rss_memory_mb": {
+    "parent_before_spawn": 51.1,
+    "worker_start": 93.0,
+    "worker_after_rapidocr": 268.0,
+    "worker_after_e5_small": 622.1,
+    "worker_peak_all_three_loaded": 1272.1,
+    "parent_after_worker_exit_idle_unload": 51.4,
+    "reclaimed_pct": 96.0
+  },
+  "latency_ms": {
+    "ocr_1_img_cold_init": 933.9,
+    "e5_4_texts_total": 13.8,
+    "e5_per_text_avg": 3.45,
+    "siglip2_vision_2_imgs_total": 288.3,
+    "siglip2_vision_per_img_avg": 144.15,
+    "siglip2_text_2_queries_total": 47.8,
+    "siglip2_text_per_query_avg": 23.9
+  },
+  "quality_cosine_similarity": {
+    "e5_en_query_to_en_error": 0.8563,
+    "e5_zh_query_to_en_error": 0.8608,
+    "e5_zh_query_to_unrelated_sky": 0.728,
+    "siglip2_en_query_to_error_img": 0.1734,
+    "siglip2_en_query_to_sky_img": 0.0232,
+    "siglip2_zh_query_to_sky_img": 0.1048,
+    "siglip2_zh_query_to_error_img": 0.0291,
+    "siglip2_calibration_note": "SigLIP 2 sigmoid contrastive embeddings naturally produce lower absolute cosine values (~0.10-0.17 for strong matches). Do NOT apply high absolute cosine cutoffs in Go search; rely on RRF rank fusion."
+  }
+}

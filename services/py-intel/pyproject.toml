@@ -8,13 +8,13 @@ dependencies = [
     "protobuf>=5.29.0",
     "onnxruntime>=1.20.0",
     "huggingface-hub>=0.27.0",
-    "tokenizers>=0.20.0",
+    "sentencepiece>=0.2.0",
     "pillow>=11.0.0",
     "numpy>=1.26.0,<3.0.0",
     "scikit-learn>=1.5.0",
     "psutil>=6.1.0",
     "rapidocr-onnxruntime>=1.4.0",
-    "opencv-python-headless>=4.10.0",
+    "opencv-python-headless>=4.10.0,<4.12.0",
 ]
 
 [dependency-groups]
@@ -26,9 +26,9 @@ dev = [
 ]
 
 [tool.uv]
-# rapidocr-onnxruntime declares opencv-python, which bloats slim containers and requires libGL.
-# Exclude it in favor of opencv-python-headless (identical cv2 module, ~75 MiB smaller).
-exclude-dependencies = ["opencv-python"]
+# Exclude GUI opencv-python (pulled by rapidocr-onnxruntime) in favor of opencv-python-headless,
+# and exclude optional hf-xet binary (~11 MB) to keep the py-intel container lean.
+exclude-dependencies = ["opencv-python", "hf-xet"]
 
 [tool.ruff]
 target-version = "py312"
