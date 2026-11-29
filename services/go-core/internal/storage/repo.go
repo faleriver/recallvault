@@ -747,6 +747,249 @@ func (r *Repo) ListCollections(ctx context.Context, userID string) ([]Collection
 	return out, rows.Err()
 }
 
+// PublicCollectionDetail is returned for /share/[slug] and next/og share cards.
+type PublicCollectionDetail struct {
+	Collection
+	Items []ItemSummary `json:"items"`
+}
+
+// VectorPointRow represents a user item's 384-dim text vector for HDBSCAN reclustering.
+type VectorPointRow struct {
+	ItemID    string
+	TitleHint string
+	TextVec   []float32
+}
+
+// ClusterWrite represents one HDBSCAN cluster persisted transactionally.
+type ClusterWrite struct {
+	Label       string
+	CentroidVec []float32
+	ItemIDs     []string
+}
+
+// MarkDemoLoaded flags that a user has loaded the 80 bilingual demo items.
+func (r *Repo) MarkDemoLoaded(ctx context.Context, userID string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE users SET demo_loaded = TRUE, updated_at = NOW() WHERE id = $1", userID)
+	return err
+}
+
+// AnyDemoLoaded returns whether any user has loaded demo data.
+func (r *Repo) AnyDemoLoaded(ctx context.Context) (bool, error) {
+	var loaded bool
+	err := r.pool.QueryRow(ctx, "SELECT COALESCE(BOOL_OR(demo_loaded), FALSE) FROM users").Scan(&loaded)
+	return loaded, err
+}
+
+// EnsurePublicCollection creates or updates a public collection with shareSlug and attaches itemIDs.
+func (r *Repo) EnsurePublicCollection(
+	ctx context.Context,
+	userID, shareSlug, title, description string,
+	itemIDs []string,
+) (Collection, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Collection{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var c Collection
+	err = tx.QueryRow(ctx, `
+		INSERT INTO collections (user_id, title, description, share_slug, is_public)
+		VALUES ($1, $2, $3, $4, TRUE)
+		ON CONFLICT (share_slug) DO UPDATE SET
+			title = EXCLUDED.title,
+			description = EXCLUDED.description,
+			is_public = TRUE,
+			updated_at = NOW()
+		RETURNING id::text, title, description, share_slug, is_public, created_at
+	`, userID, title, description, shareSlug).Scan(
+		&c.ID, &c.Title, &c.Description, &c.ShareSlug, &c.IsPublic, &c.CreatedAt,
+	)
+	if err != nil {
+		return Collection{}, err
+	}
+
+	for idx, itemID := range itemIDs {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO collection_items (collection_id, item_id, position)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (collection_id, item_id) DO NOTHING
+		`, c.ID, itemID, idx); err != nil {
+			return Collection{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Collection{}, err
+	}
+	c.ItemCount = len(itemIDs)
+	return c, nil
+}
+
+// CreateCollection creates a user collection (optionally public with a share slug).
+func (r *Repo) CreateCollection(
+	ctx context.Context,
+	userID, title, description string,
+	isPublic bool,
+	shareSlug *string,
+	itemIDs []string,
+) (Collection, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Collection{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var c Collection
+	err = tx.QueryRow(ctx, `
+		INSERT INTO collections (user_id, title, description, share_slug, is_public)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id::text, title, description, share_slug, is_public, created_at
+	`, userID, title, description, shareSlug, isPublic).Scan(
+		&c.ID, &c.Title, &c.Description, &c.ShareSlug, &c.IsPublic, &c.CreatedAt,
+	)
+	if err != nil {
+		return Collection{}, err
+	}
+	for idx, itemID := range itemIDs {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO collection_items (collection_id, item_id, position)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (collection_id, item_id) DO NOTHING
+		`, c.ID, itemID, idx); err != nil {
+			return Collection{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Collection{}, err
+	}
+	c.ItemCount = len(itemIDs)
+	return c, nil
+}
+
+// GetPublicCollectionBySlug loads a publicly shared collection and its items without login.
+func (r *Repo) GetPublicCollectionBySlug(ctx context.Context, slug string) (PublicCollectionDetail, string, error) {
+	var out PublicCollectionDetail
+	var ownerID string
+	err := r.pool.QueryRow(ctx, `
+		SELECT id::text, user_id::text, title, description, share_slug, is_public, created_at
+		FROM collections
+		WHERE share_slug = $1 AND is_public = TRUE
+	`, slug).Scan(
+		&out.ID, &ownerID, &out.Title, &out.Description, &out.ShareSlug, &out.IsPublic, &out.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PublicCollectionDetail{}, "", ErrNotFound
+	}
+	if err != nil {
+		return PublicCollectionDetail{}, "", err
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT i.id::text, i.user_id::text, i.kind, i.source_channel, i.title, i.original_url,
+		       i.normalized_url, i.content_hash, i.storage_key, i.snapshot_key, i.thumb_key,
+		       i.mime_type, i.width, i.height, i.blurhash, i.size_bytes, i.ingest_status,
+		       i.link_status, COALESCE(c.summary_snippet, ''), LEFT(COALESCE(c.ocr_text, ''), 240),
+		       i.created_at
+		FROM collection_items ci
+		JOIN items i ON i.id = ci.item_id
+		LEFT JOIN item_contents c ON c.item_id = i.id
+		WHERE ci.collection_id = $1
+		ORDER BY ci.position ASC, ci.added_at DESC
+		LIMIT 40
+	`, out.ID)
+	if err != nil {
+		return PublicCollectionDetail{}, "", err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item ItemSummary
+		if err := rows.Scan(
+			&item.ID, &item.UserID, &item.Kind, &item.SourceChannel, &item.Title, &item.OriginalURL,
+			&item.NormalizedURL, &item.ContentHash, &item.StorageKey, &item.SnapshotKey, &item.ThumbKey,
+			&item.MIMEType, &item.Width, &item.Height, &item.Blurhash, &item.SizeBytes,
+			&item.IngestStatus, &item.LinkStatus, &item.SummarySnippet, &item.OCRTextPreview,
+			&item.CreatedAt,
+		); err != nil {
+			return PublicCollectionDetail{}, "", err
+		}
+		attachDerivedURLs(&item)
+		out.Items = append(out.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return PublicCollectionDetail{}, "", err
+	}
+	if out.Items == nil {
+		out.Items = []ItemSummary{}
+	}
+	out.ItemCount = len(out.Items)
+	return out, ownerID, nil
+}
+
+// ListItemVectorsForClustering fetches up to 2000 384-dim text vectors for HDBSCAN reclustering.
+func (r *Repo) ListItemVectorsForClustering(ctx context.Context, userID string) ([]VectorPointRow, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT e.item_id::text, i.title, e.text_vec
+		FROM item_embeddings e
+		JOIN items i ON i.id = e.item_id
+		WHERE e.user_id = $1 AND e.text_vec IS NOT NULL
+		ORDER BY i.created_at DESC
+		LIMIT 2000
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VectorPointRow
+	for rows.Next() {
+		var row VectorPointRow
+		var vec pgvec.Vector
+		if err := rows.Scan(&row.ItemID, &row.TitleHint, &vec); err != nil {
+			return nil, err
+		}
+		row.TextVec = vec.Slice()
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// ReplaceUserClusters atomically replaces auto_clusters and item_clusters for userID.
+func (r *Repo) ReplaceUserClusters(ctx context.Context, userID string, clusters []ClusterWrite) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, "DELETE FROM auto_clusters WHERE user_id = $1", userID); err != nil {
+		return err
+	}
+	for _, c := range clusters {
+		var centroidArg any
+		if len(c.CentroidVec) > 0 {
+			centroidArg = pgvec.NewVector(c.CentroidVec)
+		}
+		var clusterID string
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO auto_clusters (user_id, label, centroid_vec, item_count, updated_at)
+			VALUES ($1, $2, $3, $4, NOW())
+			RETURNING id::text
+		`, userID, c.Label, centroidArg, len(c.ItemIDs)).Scan(&clusterID); err != nil {
+			return err
+		}
+		for _, itemID := range c.ItemIDs {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO item_clusters (item_id, cluster_id, confidence)
+				VALUES ($1, $2, 1.0)
+				ON CONFLICT DO NOTHING
+			`, itemID, clusterID); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 func attachDerivedURLs(item *ItemSummary) {
 	if item.ThumbKey != nil && *item.ThumbKey != "" {
 		u := fmt.Sprintf("/direct/v1/blobs/%s/thumb", item.ID)

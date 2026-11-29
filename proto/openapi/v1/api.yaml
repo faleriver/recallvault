@@ -219,10 +219,13 @@ components:
 
     SearchResponse:
       type: object
-      required: [query, degraded_fts_only, latency_ms, hits]
+      required: [query, search_mode, degraded_fts_only, latency_ms, hits]
       properties:
         query:
           type: string
+        search_mode:
+          type: string
+          enum: [hybrid, fts_degraded]
         degraded_fts_only:
           type: boolean
           description: True when py-intel was warming up or timed out and Go fell back to FTS.
@@ -232,6 +235,51 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SearchHit'
+
+    ItemListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemSummary'
+        next_cursor:
+          type: string
+          nullable: true
+
+    CheckHashResponse:
+      type: object
+      required: [existing]
+      properties:
+        existing:
+          type: object
+          additionalProperties:
+            type: string
+
+    BookmarkImportResponse:
+      type: object
+      required: [total_parsed, queued, deduplicated]
+      properties:
+        total_parsed:
+          type: integer
+        queued:
+          type: integer
+        deduplicated:
+          type: integer
+
+    DemoSeedResponse:
+      type: object
+      required: [created, skipped, total_items, collections]
+      properties:
+        created:
+          type: integer
+        skipped:
+          type: integer
+        total_items:
+          type: integer
+        collections:
+          type: integer
 
     AutoCluster:
       type: object
@@ -269,6 +317,17 @@ components:
         created_at:
           type: string
           format: date-time
+
+    PublicCollectionDetail:
+      allOf:
+        - $ref: '#/components/schemas/Collection'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ItemSummary'
 
 paths:
   /direct/v1/health:
@@ -336,12 +395,32 @@ paths:
         '200':
           description: Logged in
 
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Return current authenticated user summary (or demo user when DEMO_MODE=true)
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSummary'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Clear HttpOnly session cookie
+      responses:
+        '204':
+          description: Logged out
+
   /api/v1/tickets/upload:
     post:
       tags: [Auth]
       security:
         - SessionCookie: []
-      summary: Mint 30-second HMAC short ticket for direct upload / SSE to go-core
+      summary: Mint 30-second HMAC short ticket for direct upload to go-core
       responses:
         '200':
           description: Short ticket minted
@@ -349,6 +428,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TicketResponse'
+
+  /api/v1/tickets/sse:
+    post:
+      tags: [Auth]
+      security:
+        - SessionCookie: []
+      summary: Mint 30-second HMAC short ticket for direct SSE stream from go-core
+      responses:
+        '200':
+          description: Short ticket minted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+
+  /api/v1/demo/seed:
+    post:
+      tags: [System]
+      security:
+        - SessionCookie: []
+      summary: Idempotently load 80 bilingual EN/ZH demo items and 2 public share collections
+      responses:
+        '200':
+          description: Seed result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoSeedResponse'
 
   /api/v1/tokens:
     get:
@@ -432,6 +539,10 @@ paths:
       responses:
         '200':
           description: Map of existing content hashes to item IDs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckHashResponse'
 
   /direct/v1/ingest/file:
     post:
@@ -527,6 +638,10 @@ paths:
       responses:
         '202':
           description: Bulk import queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookmarkImportResponse'
 
   /direct/v1/events/stream:
     get:
@@ -610,6 +725,10 @@ paths:
       responses:
         '200':
           description: Page of items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemListResponse'
 
   /api/v1/items/{id}:
     get:
@@ -665,6 +784,22 @@ paths:
                 items:
                   $ref: '#/components/schemas/AutoCluster'
 
+  /api/v1/clusters/recluster:
+    post:
+      tags: [Clusters]
+      security:
+        - SessionCookie: []
+      summary: Trigger HDBSCAN reclustering via py-intel
+      responses:
+        '200':
+          description: Updated clusters
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AutoCluster'
+
   /api/v1/collections:
     get:
       tags: [Collections]
@@ -680,3 +815,54 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Collection'
+    post:
+      tags: [Collections]
+      security:
+        - SessionCookie: []
+      summary: Create a collection with optional public share slug
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                is_public:
+                  type: boolean
+                share_slug:
+                  type: string
+                item_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '201':
+          description: Created collection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+
+  /api/v1/public/collections/{slug}:
+    get:
+      tags: [Collections]
+      summary: Fetch a publicly shared collection and its items without authentication
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Public collection detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCollectionDetail'

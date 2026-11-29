@@ -1,16 +1,18 @@
-.PHONY: help proto proto-lint proto-go proto-py dev-deps-up dev-deps-down build-go test-go lint-go test-py lint-py check
+.PHONY: help proto proto-lint proto-go proto-py gen-openapi dev-deps-up dev-deps-down build-go test-go lint-go test-py lint-py check-web check
 
 help:
 	@echo "RecallVault Monorepo Targets:"
 	@echo "  make proto          - Lint intel.proto and generate Go + Python gRPC stubs"
+	@echo "  make gen-openapi    - Generate TypeScript API client schema from proto/openapi/v1/api.yaml"
 	@echo "  make dev-deps-up    - Start local Postgres (pgvector) + Valkey for host dev"
 	@echo "  make dev-deps-down  - Stop local Postgres + Valkey"
-	@echo "  make build-go       - Build server & recall-agent with CGO_ENABLED=0"
+	@echo "  make build-go       - Build static server & recall-agent with CGO_ENABLED=0"
 	@echo "  make test-go        - Run Go race tests + CGO_ENABLED=0 compile verification"
 	@echo "  make lint-go        - Run golangci-lint v2 on services/go-core"
 	@echo "  make test-py        - Run pytest on services/py-intel"
 	@echo "  make lint-py        - Run ruff lint & format check on services/py-intel"
-	@echo "  make check          - Run proto lint + Go/Python lint & tests"
+	@echo "  make check-web      - Run Next.js typecheck, eslint, and production build"
+	@echo "  make check          - Run proto lint + Go/Python/Web checks"
 
 proto-lint:
 	buf lint
@@ -56,4 +58,10 @@ test-py:
 lint-py:
 	cd services/py-intel && uv run ruff check . && uv run ruff format --check .
 
-check: proto-lint lint-go test-go lint-py test-py
+gen-openapi:
+	cd apps/web && pnpm gen:api
+
+check-web:
+	cd apps/web && pnpm typecheck && pnpm lint && pnpm build
+
+check: proto-lint lint-go test-go lint-py test-py check-web

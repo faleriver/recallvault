@@ -22,6 +22,7 @@ services/go-core/bin/
 node_modules/
 apps/web/.next/
 apps/web/out/
+apps/web/next-env.d.ts
 apps/extension/dist/
 *.tsbuildinfo
 npm-debug.log*

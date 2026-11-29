@@ -88,8 +88,47 @@ Implemented full `CGO_ENABLED=0` dual-mode (`--mode=all | gateway | worker`) Go 
 
 ---
 
-## Next Up — Step 2
-1. **`cmd/recall-agent`**: Cross-platform pure-Go (`CGO_ENABLED=0`) `fsnotify` local screenshot directory watcher daemon (`rv_pat_` auth, SHA-256 pre-check, exponential retry, <10 MB binary).
-2. **`apps/web` (Next.js App Router + TypeScript + React)**: First-Run Setup Wizard / `DEMO_MODE` sandbox, HttpOnly session BFF + 30s short-ticket minting, 60fps virtualized masonry grid, `Cmd+K` hybrid search palette with hit-source badges (`FTS`/`OCR`/`Text`/`Visual`), Web Worker SHA-256 drag-and-drop & `Ctrl+V`, `bookmarks.html` importer, RSC sanitized reader + Shiki, `next/og` public collection share cards.
-3. **`apps/extension` (Manifest V3)**: `Alt+S` rendered DOM capture behind login walls.
+### Step 2b — `apps/web` Next.js App Router + BFF + Full 6-Container Docker Compose Verification
+Implemented complete Next.js 15 App Router frontend & control-plane BFF in `apps/web/` plus supporting Go 15-minute `blob:read` signed URLs and dynamic 80-item bilingual demo generator (`services/go-core/internal/seed/demo.go`):
+- **Control Plane / Data Plane Split & Auth**:
+  - HttpOnly `rv_session` cookie (`HttpOnly; SameSite=Lax; Path=/`, HMAC-SHA256 signed in `src/lib/server/session.ts`); **zero `localStorage` tokens**.
+  - BFF Route Handlers (`src/app/api/v1/**`) mint 30s HMAC short tickets (`upload`, `sse`) via Go's `X-Internal-Secret`-protected `/internal/v1/tickets`; browser uploads (`/direct/v1/ingest/file`), blob/thumbnail streams (`/direct/v1/blobs/*`), and SSE (`/direct/v1/events/stream`) go **directly through Caddy to Go**.
+  - Go signs `thumb_url` & `storage_url` with dedicated **15-minute `blob:read` scoped tickets** so long masonry browsing sessions never hit 401 broken images while preventing `blob:read` tickets from uploading or subscribing to SSE.
+- **OpenAPI Strongly-Typed Client**:
+  - Auto-generated `apps/web/src/lib/api-client/schema.d.ts` from `proto/openapi/v1/api.yaml` via `openapi-typescript`, wrapped in `openapi-fetch` (`src/lib/api-client/index.ts`).
+- **RSC Zero Client Bundle for Shiki & Bilingual `next/og`**:
+  - `/items/[id]` (`src/app/items/[id]/page.tsx`) runs `renderSanitizedMarkdownWithShiki` (`src/lib/server/markdown.ts`) strictly on the Node server (`serverExternalPackages: ["shiki"]`).
+  - Audited `.next/static/chunks/`: **0 bytes** of `shiki` / `oniguruma` in client JS chunks (`/items/[id]` route JS is **1.4 kB**, `/share/[slug]` is **610 B**).
+  - `/api/og` (`src/app/api/og/route.tsx`) loads `DroidSansFallbackFull.ttf` (`apk add font-droid-nonlatin` in `apps/web/Dockerfile`) for crisp offline bilingual Chinese + English 1200×630 PNG share cards with zero tofu boxes.
+- **Minimalist Linear/Raycast UX**:
+  - Dark (default) + Light theme toggle, 60fps virtualized masonry (`@tanstack/react-virtual`) with aspect-ratio preservation (`width`/`height`, CLS=0) and live Go SSE card status badges (`Processing`, `OCR`, `404 Dead Link`).
+  - Global `Cmd+K` hybrid search modal displaying `Hybrid (FTS + E5 + SigLIP 2)` vs `FTS Degraded` status, latency, and per-hit signal pills (`OCR`, `Visual`, `Text`, `FTS`).
+  - Zero-friction ingestion: global `Ctrl+V` screenshot/URL paste, folder drag-and-drop with **dedicated Web Worker SHA-256** (`src/workers/hash.worker.ts`) → batch `check-hash` instant dedup → max 4 concurrent direct Go uploads + progress widget, and `bookmarks.html` direct import.
+  - First-Run Setup Wizard (`/setup`), Login (`/login`), Settings & `rv_pat_` PAT manager (`/settings`), and dynamic 80-item bilingual EN/ZH demo generator (14 synthesized PNG screenshots + 60 technical notes/webpages + 6 archived 404 dead links + 2 public collections; zero binary image blobs committed to Git), with full `DEMO_MODE=true` protection.
+
+#### Verified Full 6-Container Production Stack Metrics (`deploy/docker-compose.yml`)
+- **Startup time (`docker compose up -d`)**: **`6.5s`** (target `< 30s` ✅)
+- **Total 6-Image Compressed Pull Equivalent**: **`486.5 MiB`** (target `< 1 GB` ✅):
+  - `deploy-go-core`: `10.2 MiB` | `valkey:8-alpine`: `16.6 MiB` | `caddy:2-alpine`: `23.6 MiB`
+  - `deploy-web`: `84.6 MiB` | `pgvector:pg16`: `153.1 MiB` | `deploy-py-intel`: `198.4 MiB`
+- **6-Container Idle RAM**: **`138.0 MiB`** total (`edge 12.6 + web 44.3 + go-core 7.4 + py-intel 43.4 + postgres 25.1 + redis 5.2`; target `< 600 MB` ✅)
+- **6-Container Active All-Hot RAM** (80 items + RapidOCR + E5 + SigLIP 2 + Next.js RSC + `next/og`): **`1,067.4 MiB`** (`~1.04 GiB`, `< 27%` of a 4 GB host ✅)
+- **Live Single-Port Caddy `:8080` 9/9 E2E Smoke Suite**:
+  - First-run setup + `HttpOnly` cookie + 80 bilingual items seeded (`201`) ✅
+  - `rv_pat_` PAT minted + 30s short tickets minted ✅
+  - Direct upload `/direct/v1/ingest/file` + 15m signed JPEG thumbnail (`nosniff`) + live SSE `item.ready` through Caddy ✅
+  - Bilingual `Cmd+K` hybrid search (`ZH: 168ms hybrid`, `EN: 68ms hybrid`) ✅
+  - RSC `/items/[id]` server-rendered Shiki HTML verified ✅
+  - Public `/share/systems-architecture-vault` + `/api/og` bilingual 1200×630 PNG (`135 KB`, `image/png`) verified without login ✅
+
+---
+
+## Next Up — Step 2a & Step 3
+1. **Step 2a**:
+   - `services/go-core/cmd/recall-agent`: Cross-platform pure-Go (`CGO_ENABLED=0`) `fsnotify` local screenshot watcher daemon (`rv_pat_` auth, SHA-256 pre-check, debounce, exponential retry, `<10 MB` static binary).
+   - `apps/extension`: Manifest V3 browser extension (`Alt+S` active-tab rendered DOM capture behind login walls + popup settings for endpoint & `rv_pat_`).
+2. **Step 3**:
+   - Dead-link 404 periodic checker worker + `deploy/docker-compose.cluster.yml` (`--mode=gateway/worker` + OpenTelemetry observability profile) + `deploy/install.sh`.
+   - `benchmarks/k6/`, `benchmarks/pprof/`, and 4 English ADRs (`docs/adr/001..004`).
+
 

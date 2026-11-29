@@ -92,6 +92,23 @@ func TestTicketSignerLifecycle(t *testing.T) {
 		t.Fatal("expected expired ticket rejection")
 	}
 
+	// blob:read ticket supports 15-minute TTL but MUST NOT authorize upload or sse
+	signer.nowFn = func() time.Time { return now }
+	blobTok, blobExp, err := signer.Mint("user-123", ScopeBlobRead, BlobReadTicketTTL)
+	if err != nil {
+		t.Fatalf("Mint blob:read error: %v", err)
+	}
+	if blobExp.Sub(now) != BlobReadTicketTTL {
+		t.Fatalf("expected 15m TTL for blob:read, got %v", blobExp.Sub(now))
+	}
+	if _, err := signer.Verify(blobTok, "upload"); err == nil {
+		t.Fatal("blob:read ticket must not authorize upload scope")
+	}
+	signer.nowFn = func() time.Time { return now.Add(14 * time.Minute) }
+	if _, err := signer.Verify(blobTok, ScopeBlobRead); err != nil {
+		t.Fatalf("blob:read ticket should still be valid at 14m: %v", err)
+	}
+
 	if !VerifyInternalSecret("sec-123", "sec-123") || VerifyInternalSecret("sec-123", "sec-456") {
 		t.Fatal("VerifyInternalSecret mismatch")
 	}

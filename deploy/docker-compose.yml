@@ -13,7 +13,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 64M
+          memory: 96M
 
   web:
     build:

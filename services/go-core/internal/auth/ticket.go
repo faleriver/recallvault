@@ -12,13 +12,20 @@ import (
 	"time"
 )
 
-// DefaultTicketTTL is the maximum 30-second validity window for direct upload/SSE short tickets.
-const DefaultTicketTTL = 30 * time.Second
+const (
+	// DefaultTicketTTL is the maximum 30-second validity window for direct upload/SSE short tickets.
+	DefaultTicketTTL = 30 * time.Second
+	// BlobReadTicketTTL is the 15-minute validity window scoped strictly to read-only blob/thumbnail URLs
+	// so masonry scrolling never hits 401 broken images after 30 seconds.
+	BlobReadTicketTTL = 15 * time.Minute
+	// ScopeBlobRead authorizes read-only GET /direct/v1/blobs/* requests only.
+	ScopeBlobRead = "blob:read"
+)
 
-// TicketClaims represents the signed payload of a 30-second HMAC short ticket.
+// TicketClaims represents the signed payload of an HMAC short ticket.
 type TicketClaims struct {
 	UserID string `json:"uid"`
-	Scope  string `json:"scope"` // "upload" | "sse" | "all"
+	Scope  string `json:"scope"` // "upload" | "sse" | "blob:read" | "all"
 	Exp    int64  `json:"exp"`
 }
 
@@ -36,16 +43,20 @@ func NewTicketSigner(secret string) *TicketSigner {
 	}
 }
 
-// Mint signs a short ticket valid for at most 30 seconds.
+// Mint signs a short ticket valid for at most 30s (upload/sse/all) or 15m (blob:read only).
 func (s *TicketSigner) Mint(userID, scope string, ttl time.Duration) (string, time.Time, error) {
 	if userID == "" {
 		return "", time.Time{}, errors.New("ticket userID cannot be empty")
 	}
-	if ttl <= 0 || ttl > DefaultTicketTTL {
-		ttl = DefaultTicketTTL
-	}
 	if scope == "" {
 		scope = "all"
+	}
+	maxTTL := DefaultTicketTTL
+	if scope == ScopeBlobRead {
+		maxTTL = BlobReadTicketTTL
+	}
+	if ttl <= 0 || ttl > maxTTL {
+		ttl = maxTTL
 	}
 	exp := s.nowFn().UTC().Add(ttl)
 	claims := TicketClaims{

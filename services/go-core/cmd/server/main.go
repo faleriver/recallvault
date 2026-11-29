@@ -21,6 +21,7 @@ import (
 	"github.com/faleriver/recallvault/services/go-core/internal/queue"
 	"github.com/faleriver/recallvault/services/go-core/internal/realtime"
 	"github.com/faleriver/recallvault/services/go-core/internal/search"
+	"github.com/faleriver/recallvault/services/go-core/internal/seed"
 	"github.com/faleriver/recallvault/services/go-core/internal/storage"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
@@ -101,9 +102,20 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	hub := realtime.NewHub(rdb, logger)
 
+	thumbs := ingest.NewThumbnailPool(cfg.ThumbWorkers)
+
 	if cfg.DemoMode {
-		if _, err := repo.EnsureDemoUser(ctx); err != nil {
+		demoUser, err := repo.EnsureDemoUser(ctx)
+		if err != nil {
 			return fmt.Errorf("ensure demo user: %w", err)
+		}
+		if !demoUser.DemoLoaded && (cfg.Mode == "all" || cfg.Mode == "gateway") {
+			res, seedErr := seed.LoadBilingualDemo(ctx, repo, blobs, thumbs, streamsQueue, demoUser.ID)
+			if seedErr != nil {
+				logger.Warn("demo auto-seed failed", "error", seedErr)
+			} else {
+				logger.Info("loaded DEMO_MODE bilingual sandbox", "created", res.Created, "collections", res.Collections)
+			}
 		}
 	}
 
@@ -147,7 +159,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			Blobs:    blobs,
 			Queue:    streamsQueue,
 			Limiter:  queue.NewRateLimiter(rdb),
-			Thumbs:   ingest.NewThumbnailPool(cfg.ThumbWorkers),
+			Thumbs:   thumbs,
 			Fetcher:  ingest.NewURLFetcher(nil, cfg.MaxFetchBytes),
 			Searcher: search.NewSearcher(repo, intelClient, cfg.SearchEncodeTimeout, logger),
 			Hub:      hub,

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light dark;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC",
+    "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Shiki dual-theme switching strictly via CSS (0 KB client JS) */
+.rv-shiki-block pre.shiki {
+  margin: 0;
+  padding: 1rem 1.125rem;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  overflow-x: auto;
+  background-color: var(--shiki-light-bg) !important;
+}
+
+.rv-shiki-block pre.shiki span {
+  color: var(--shiki-light) !important;
+}
+
+html.dark .rv-shiki-block pre.shiki {
+  background-color: var(--shiki-dark-bg) !important;
+}
+
+html.dark .rv-shiki-block pre.shiki span {
+  color: var(--shiki-dark) !important;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.55);
+}

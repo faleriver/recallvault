@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/faleriver/recallvault/services/go-core/internal/queue"
 	"github.com/faleriver/recallvault/services/go-core/internal/realtime"
 	"github.com/faleriver/recallvault/services/go-core/internal/search"
+	"github.com/faleriver/recallvault/services/go-core/internal/seed"
 	"github.com/faleriver/recallvault/services/go-core/internal/storage"
 )
 
@@ -116,13 +118,18 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /direct/v1/blobs/{id}/raw", s.handleServeRaw)
 	s.mux.HandleFunc("GET /direct/v1/events/stream", s.handleSSE)
 
-	// Search, feed, clusters & collections
+	// Search, feed, clusters, demo seed & collections
 	s.mux.HandleFunc("GET /api/v1/search", s.handleSearch)
 	s.mux.HandleFunc("GET /api/v1/items", s.handleListItems)
 	s.mux.HandleFunc("GET /api/v1/items/{id}", s.handleGetItem)
 	s.mux.HandleFunc("DELETE /api/v1/items/{id}", s.handleDeleteItem)
+	s.mux.HandleFunc("POST /api/v1/items/{id}/retry", s.handleRetryItem)
 	s.mux.HandleFunc("GET /api/v1/clusters", s.handleListClusters)
+	s.mux.HandleFunc("POST /api/v1/clusters/recluster", s.handleRecluster)
 	s.mux.HandleFunc("GET /api/v1/collections", s.handleListCollections)
+	s.mux.HandleFunc("POST /api/v1/collections", s.handleCreateCollection)
+	s.mux.HandleFunc("GET /api/v1/public/collections/{slug}", s.handleGetPublicCollection)
+	s.mux.HandleFunc("POST /api/v1/demo/seed", s.handleLoadDemoSeed)
 }
 
 type authPrincipal struct {
@@ -223,11 +230,24 @@ func (s *Server) handleMintInternalTicket(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid json body")
 		return
 	}
-	if strings.TrimSpace(body.UserID) == "" {
+	targetUserID := strings.TrimSpace(body.UserID)
+	if s.cfg.DemoMode && (targetUserID == "" || targetUserID == "demo") {
+		demoUser, err := s.repo.EnsureDemoUser(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+			return
+		}
+		targetUserID = demoUser.ID
+	}
+	if targetUserID == "" {
 		writeError(w, http.StatusBadRequest, "bad_request", "user_id is required")
 		return
 	}
-	tok, exp, err := s.tickets.Mint(body.UserID, body.Scope, auth.DefaultTicketTTL)
+	ttl := auth.DefaultTicketTTL
+	if body.Scope == auth.ScopeBlobRead {
+		ttl = auth.BlobReadTicketTTL
+	}
+	tok, exp, err := s.tickets.Mint(targetUserID, body.Scope, ttl)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "ticket_error", err.Error())
 		return
@@ -244,10 +264,11 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
 		return
 	}
+	demoLoaded, _ := s.repo.AnyDemoLoaded(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"initialized": n > 0,
 		"demo_mode":   s.cfg.DemoMode,
-		"demo_loaded": false,
+		"demo_loaded": demoLoaded,
 	})
 }
 
@@ -571,6 +592,7 @@ func (s *Server) handleIngestFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if dedup {
+		s.signItemSummary(p.UserID, &item)
 		w.Header().Set("X-Recall-Deduplicated", "true")
 		writeJSON(w, http.StatusOK, item)
 		return
@@ -589,6 +611,7 @@ func (s *Server) handleIngestFile(w http.ResponseWriter, r *http.Request) {
 			IngestStatus: item.IngestStatus,
 		})
 	}
+	s.signItemSummary(p.UserID, &item)
 	writeJSON(w, http.StatusAccepted, item)
 }
 
@@ -787,7 +810,7 @@ func (s *Server) handleServeRaw(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveItemBlob(w http.ResponseWriter, r *http.Request, thumb bool) {
-	p, err := s.authenticate(r, "read", "")
+	p, err := s.authenticate(r, "read", auth.ScopeBlobRead)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
 		return
@@ -908,6 +931,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "search_error", err.Error())
 		return
 	}
+	s.signSearchResponse(p.UserID, &res)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -940,6 +964,7 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []storage.ItemSummary{}
 	}
+	s.signItemSummaries(p.UserID, items)
 	var nextCursor *string
 	if len(items) > 0 {
 		nc := items[len(items)-1].CreatedAt.UTC().Format(time.RFC3339Nano)
@@ -966,6 +991,7 @@ func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
 		return
 	}
+	s.signItemDetail(p.UserID, &detail)
 	writeJSON(w, http.StatusOK, detail)
 }
 
@@ -1025,6 +1051,212 @@ func (s *Server) handleListCollections(w http.ResponseWriter, r *http.Request) {
 		cols = []storage.Collection{}
 	}
 	writeJSON(w, http.StatusOK, cols)
+}
+
+func (s *Server) handleRetryItem(w http.ResponseWriter, r *http.Request) {
+	p, err := s.authenticate(r, "ingest:write", "")
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		return
+	}
+	item, err := s.repo.GetItemSummary(r.Context(), p.UserID, r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "item not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	if s.queue != nil {
+		_, _ = s.queue.Enqueue(r.Context(), queue.PriorityRealtime, item.ID, p.UserID)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"item_id": item.ID, "status": "requeued"})
+}
+
+func (s *Server) handleRecluster(w http.ResponseWriter, r *http.Request) {
+	p, err := s.authenticate(r, "ingest:write", "")
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		return
+	}
+	if s.intel == nil {
+		writeError(w, http.StatusServiceUnavailable, "intel_unavailable", "py-intel gRPC unavailable")
+		return
+	}
+	points, err := s.repo.ListItemVectorsForClustering(r.Context(), p.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	pbPoints := make([]*intelv1.VectorPoint, 0, len(points))
+	for _, pt := range points {
+		pbPoints = append(pbPoints, &intelv1.VectorPoint{
+			ItemId:    pt.ItemID,
+			Vec:       pt.TextVec,
+			TitleHint: pt.TitleHint,
+		})
+	}
+	rcCtx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	resp, err := s.intel.ReclusterItems(rcCtx, &intelv1.ReclusterItemsRequest{
+		Points:         pbPoints,
+		MinClusterSize: 3,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "recluster_failed", err.Error())
+		return
+	}
+	writes := make([]storage.ClusterWrite, 0, len(resp.GetClusters()))
+	for _, c := range resp.GetClusters() {
+		writes = append(writes, storage.ClusterWrite{
+			Label:       c.GetSuggestedLabel(),
+			CentroidVec: c.GetCentroidVec(),
+			ItemIDs:     c.GetItemIds(),
+		})
+	}
+	if err := s.repo.ReplaceUserClusters(r.Context(), p.UserID, writes); err != nil {
+		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	clusters, err := s.repo.ListClusters(r.Context(), p.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	if clusters == nil {
+		clusters = []storage.AutoCluster{}
+	}
+	writeJSON(w, http.StatusOK, clusters)
+}
+
+func (s *Server) handleCreateCollection(w http.ResponseWriter, r *http.Request) {
+	p, err := s.authenticate(r, "ingest:write", "")
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		return
+	}
+	var body struct {
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		IsPublic    bool     `json:"is_public"`
+		ShareSlug   string   `json:"share_slug"`
+		ItemIDs     []string `json:"item_ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid json body")
+		return
+	}
+	body.Title = strings.TrimSpace(body.Title)
+	if body.Title == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "title is required")
+		return
+	}
+	var slugPtr *string
+	if sl := strings.TrimSpace(body.ShareSlug); sl != "" {
+		slugPtr = &sl
+	}
+	col, err := s.repo.CreateCollection(r.Context(), p.UserID, body.Title, strings.TrimSpace(body.Description), body.IsPublic, slugPtr, body.ItemIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, col)
+}
+
+func (s *Server) handleGetPublicCollection(w http.ResponseWriter, r *http.Request) {
+	col, ownerID, err := s.repo.GetPublicCollectionBySlug(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "public collection not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	s.signItemSummaries(ownerID, col.Items)
+	writeJSON(w, http.StatusOK, col)
+}
+
+func (s *Server) handleLoadDemoSeed(w http.ResponseWriter, r *http.Request) {
+	p, err := s.authenticate(r, "ingest:write", "")
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		return
+	}
+	res, err := seed.LoadBilingualDemo(r.Context(), s.repo, s.blobs, s.thumbs, s.queue, p.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "seed_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) mintBlobReadToken(userID string) string {
+	tok, _, err := s.tickets.Mint(userID, auth.ScopeBlobRead, auth.BlobReadTicketTTL)
+	if err != nil {
+		return ""
+	}
+	return tok
+}
+
+func (s *Server) signItemSummary(userID string, item *storage.ItemSummary) {
+	tok := s.mintBlobReadToken(userID)
+	if tok == "" || item.ThumbURL == nil || *item.ThumbURL == "" {
+		return
+	}
+	signed := *item.ThumbURL + "?ticket=" + url.QueryEscape(tok)
+	item.ThumbURL = &signed
+}
+
+func (s *Server) signItemSummaries(userID string, items []storage.ItemSummary) {
+	if len(items) == 0 {
+		return
+	}
+	tok := s.mintBlobReadToken(userID)
+	if tok == "" {
+		return
+	}
+	q := "?ticket=" + url.QueryEscape(tok)
+	for i := range items {
+		if items[i].ThumbURL != nil && *items[i].ThumbURL != "" {
+			signed := *items[i].ThumbURL + q
+			items[i].ThumbURL = &signed
+		}
+	}
+}
+
+func (s *Server) signItemDetail(userID string, detail *storage.ItemDetail) {
+	tok := s.mintBlobReadToken(userID)
+	if tok == "" {
+		return
+	}
+	q := "?ticket=" + url.QueryEscape(tok)
+	if detail.ThumbURL != nil && *detail.ThumbURL != "" {
+		signed := *detail.ThumbURL + q
+		detail.ThumbURL = &signed
+	}
+	if detail.StorageURL != nil && *detail.StorageURL != "" {
+		signed := *detail.StorageURL + q
+		detail.StorageURL = &signed
+	}
+}
+
+func (s *Server) signSearchResponse(userID string, resp *search.Response) {
+	if len(resp.Hits) == 0 {
+		return
+	}
+	tok := s.mintBlobReadToken(userID)
+	if tok == "" {
+		return
+	}
+	q := "?ticket=" + url.QueryEscape(tok)
+	for i := range resp.Hits {
+		if resp.Hits[i].Item.ThumbURL != nil && *resp.Hits[i].Item.ThumbURL != "" {
+			signed := *resp.Hits[i].Item.ThumbURL + q
+			resp.Hits[i].Item.ThumbURL = &signed
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
