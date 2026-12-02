@@ -95,8 +95,18 @@ export function CommandSearch({ open, onClose }: CommandSearchProps) {
     if (!open) return;
     setRecentQueries(loadRecentQueries());
     const timer = setTimeout(() => inputRef.current?.focus(), 20);
-    return () => clearTimeout(timer);
-  }, [open]);
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", onGlobalKey);
+    };
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;

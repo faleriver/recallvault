@@ -97,6 +97,11 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("init blob store: %w", err)
 	}
+	if removed, gcErr := blobs.CleanupOrphanTmp(15 * time.Minute); gcErr != nil {
+		logger.Warn("startup blob tmp GC failed", "error", gcErr)
+	} else if removed > 0 {
+		logger.Info("cleaned orphaned blob temp files on startup", "removed", removed)
+	}
 
 	grpcConn, err := grpc.NewClient(
 		cfg.PythonGRPCAddr,
@@ -151,6 +156,26 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if _, err := startPprofServer(ctx, cfg.PprofAddr, logger, &wg); err != nil {
 		return err
 	}
+
+	// Periodically sweep stale `.tmp/upload-*` files left behind by mid-upload crashes.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if removed, gcErr := blobs.CleanupOrphanTmp(15 * time.Minute); gcErr != nil {
+					logger.Warn("periodic blob tmp GC failed", "error", gcErr)
+				} else if removed > 0 {
+					logger.Info("cleaned orphaned blob temp files", "removed", removed)
+				}
+			}
+		}
+	}()
 
 	// Start Valkey Streams worker + background auto-clustering + anti-rot 404 dead-link checker in "all" or "worker" mode.
 	if cfg.Mode == "all" || cfg.Mode == "worker" {

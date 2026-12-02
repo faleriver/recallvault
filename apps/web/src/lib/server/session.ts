@@ -11,8 +11,26 @@ export interface SessionPayload {
   exp: number;
 }
 
+const DEV_FALLBACK_SECRET = "dev-session-secret-change-me-32bytes";
+
+export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.SESSION_SECRET?.trim() || "";
+  const isProd = env.NODE_ENV === "production";
+
+  if (isProd) {
+    if (!configured || configured.length < 16 || configured === DEV_FALLBACK_SECRET) {
+      throw new Error(
+        "SESSION_SECRET must be set to a strong >=16-byte random secret in production",
+      );
+    }
+    return configured;
+  }
+
+  return configured || DEV_FALLBACK_SECRET;
+}
+
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || "dev-session-secret-change-me-32bytes";
+  return resolveSessionSecret(process.env);
 }
 
 function sign(payloadB64: string): string {

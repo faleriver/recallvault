@@ -11,10 +11,12 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/faleriver/recallvault/services/go-core/internal/cluster"
 	"github.com/faleriver/recallvault/services/go-core/internal/config"
 	"github.com/faleriver/recallvault/services/go-core/internal/ingest"
+	"github.com/faleriver/recallvault/services/go-core/internal/metrics"
 	"github.com/faleriver/recallvault/services/go-core/internal/queue"
 	"github.com/faleriver/recallvault/services/go-core/internal/realtime"
 	"github.com/faleriver/recallvault/services/go-core/internal/search"
@@ -47,6 +50,9 @@ type Server struct {
 	cluster  *cluster.Service
 	logger   *slog.Logger
 	mux      *http.ServeMux
+
+	authRLMu     sync.Mutex
+	authRLWindow map[string][]time.Time
 }
 
 // Dependencies bundles collaborators for Server construction.
@@ -82,34 +88,38 @@ func NewServer(deps Dependencies) *Server {
 		})
 	}
 	s := &Server{
-		cfg:      deps.Config,
-		repo:     deps.Repo,
-		blobs:    deps.Blobs,
-		queue:    deps.Queue,
-		limiter:  deps.Limiter,
-		thumbs:   deps.Thumbs,
-		fetcher:  deps.Fetcher,
-		searcher: deps.Searcher,
-		hub:      deps.Hub,
-		tickets:  auth.NewTicketSigner(deps.Config.TicketSecret),
-		intel:    deps.Intel,
-		cluster:  clusterSvc,
-		logger:   logger,
-		mux:      http.NewServeMux(),
+		cfg:          deps.Config,
+		repo:         deps.Repo,
+		blobs:        deps.Blobs,
+		queue:        deps.Queue,
+		limiter:      deps.Limiter,
+		thumbs:       deps.Thumbs,
+		fetcher:      deps.Fetcher,
+		searcher:     deps.Searcher,
+		hub:          deps.Hub,
+		tickets:      auth.NewTicketSigner(deps.Config.TicketSecret),
+		intel:        deps.Intel,
+		cluster:      clusterSvc,
+		logger:       logger,
+		mux:          http.NewServeMux(),
+		authRLWindow: make(map[string][]time.Time),
 	}
 	s.registerRoutes()
 	return s
 }
 
-// Handler returns the root http.Handler wrapped with zero-overhead optional OpenTelemetry middleware.
+// Handler returns the root http.Handler wrapped with bounded-cardinality Prometheus RED metrics
+// and zero-overhead optional OpenTelemetry middleware.
 func (s *Server) Handler() http.Handler {
-	return telemetry.HTTPMiddleware(s.mux)
+	return telemetry.HTTPMiddleware(s.metricsMiddleware(s.mux))
 }
 
 func (s *Server) registerRoutes() {
 	// System & direct PAT verification (used by recall-agent and browser extension)
 	s.mux.HandleFunc("GET /direct/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /direct/v1/auth/verify", s.handleVerifyDirectAuth)
+	// Internal-only Prometheus 0.0.4 metrics endpoint (never exposed through Caddy /direct/*)
+	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
 
 	// Internal BFF-only endpoint protected by X-Internal-Secret
 	s.mux.HandleFunc("POST /internal/v1/tickets", s.handleMintInternalTicket)
@@ -309,6 +319,9 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
+	if !s.enforceAuthRateLimit(w, r) {
+		return
+	}
 	if s.cfg.DemoMode {
 		writeError(w, http.StatusForbidden, "demo_protected", "admin setup is disabled in DEMO_MODE")
 		return
@@ -350,6 +363,10 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.enforceAuthRateLimit(w, r) {
+		metrics.Default.IncAuthLogin("rate_limited")
+		return
+	}
 	var body struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -360,14 +377,17 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.repo.GetUserByUsername(r.Context(), strings.TrimSpace(body.Username))
 	if err != nil || u.IsDemo {
+		metrics.Default.IncAuthLogin("invalid")
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
 	ok, err := auth.VerifyPassword(body.Password, u.PasswordHash)
 	if err != nil || !ok {
+		metrics.Default.IncAuthLogin("invalid")
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
+	metrics.Default.IncAuthLogin("ok")
 	writeJSON(w, http.StatusOK, u)
 }
 
@@ -653,11 +673,13 @@ func (s *Server) handleIngestFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if dedup {
+		metrics.Default.IncIngest(kind, true)
 		s.signItemSummary(p.UserID, &item)
 		w.Header().Set("X-Recall-Deduplicated", "true")
 		writeJSON(w, http.StatusOK, item)
 		return
 	}
+	metrics.Default.IncIngest(kind, false)
 
 	if s.queue != nil {
 		if _, err := s.queue.Enqueue(r.Context(), priority, item.ID, p.UserID); err != nil {
@@ -1316,5 +1338,149 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, map[string]string{
 		"code":    code,
 		"message": message,
+	})
+}
+
+const authRateLimitPerMinute = 10
+
+func clientIPFromRequest(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		first := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if first != "" {
+			return first
+		}
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		return xri
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+// enforceAuthRateLimit protects login/setup against brute-force attempts (10 req/min per IP)
+// using Valkey Lua sliding window with a local in-memory fallback when Valkey is absent.
+func (s *Server) enforceAuthRateLimit(w http.ResponseWriter, r *http.Request) bool {
+	ip := clientIPFromRequest(r)
+	if ip == "" {
+		ip = "unknown"
+	}
+	if s.limiter != nil {
+		res, err := s.limiter.Allow(r.Context(), "rl:auth:"+ip, authRateLimitPerMinute, time.Minute)
+		if err == nil {
+			if !res.Allowed {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(res.RetryAfter.Seconds()))))
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "too many authentication attempts; please wait before retrying")
+				return false
+			}
+			return true
+		}
+		s.logger.Warn("auth rate limiter valkey error; using in-memory fallback", "error", err)
+	}
+
+	now := time.Now()
+	cutoff := now.Add(-time.Minute)
+	s.authRLMu.Lock()
+	defer s.authRLMu.Unlock()
+
+	if len(s.authRLWindow) > 4096 {
+		// Prevent unbounded memory growth under IP-spoof floods.
+		s.authRLWindow = make(map[string][]time.Time)
+	}
+	hist := s.authRLWindow[ip]
+	kept := hist[:0]
+	for _, ts := range hist {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= authRateLimitPerMinute {
+		s.authRLWindow[ip] = kept
+		retrySec := max(1, int(time.Until(kept[0].Add(time.Minute)).Seconds()))
+		w.Header().Set("Retry-After", strconv.Itoa(retrySec))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many authentication attempts; please wait before retrying")
+		return false
+	}
+	s.authRLWindow[ip] = append(kept, now)
+	return true
+}
+
+// handleMetrics exposes internal Prometheus 0.0.4 metrics (never proxied publicly by Caddy).
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	gauges := metrics.LiveGauges{}
+	if s.hub != nil {
+		gauges.SSEActiveClients = s.hub.ActiveClients()
+	}
+	if s.searcher != nil {
+		gauges.QueryCacheEntries = s.searcher.QueryCacheLen()
+	}
+	if s.queue != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
+		defer cancel()
+		gauges.StreamRealtimeLen, gauges.StreamBulkLen, gauges.StreamDLQLen = s.queue.StreamLengths(ctx)
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	metrics.Default.WritePrometheus(w, gauges)
+}
+
+type metricsResponseRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (rw *metricsResponseRecorder) WriteHeader(code int) {
+	rw.status = code
+	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *metricsResponseRecorder) Flush() {
+	if f, ok := rw.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (rw *metricsResponseRecorder) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
+func normalizeMetricRoute(path string) string {
+	switch {
+	case path == "/metrics" || path == "/direct/v1/health" || path == "/direct/v1/auth/verify" ||
+		path == "/direct/v1/events/stream" || path == "/internal/v1/tickets" ||
+		strings.HasPrefix(path, "/direct/v1/ingest/") || strings.HasPrefix(path, "/api/v1/auth/") ||
+		path == "/api/v1/search" || path == "/api/v1/items" || path == "/api/v1/clusters" ||
+		path == "/api/v1/clusters/recluster" || path == "/api/v1/collections" ||
+		path == "/api/v1/tokens" || path == "/api/v1/demo/seed":
+		return path
+	case strings.HasPrefix(path, "/direct/v1/blobs/") && strings.HasSuffix(path, "/thumb"):
+		return "/direct/v1/blobs/{id}/thumb"
+	case strings.HasPrefix(path, "/direct/v1/blobs/") && strings.HasSuffix(path, "/raw"):
+		return "/direct/v1/blobs/{id}/raw"
+	case strings.HasPrefix(path, "/api/v1/items/") && strings.HasSuffix(path, "/retry"):
+		return "/api/v1/items/{id}/retry"
+	case strings.HasPrefix(path, "/api/v1/items/"):
+		return "/api/v1/items/{id}"
+	case strings.HasPrefix(path, "/api/v1/tokens/"):
+		return "/api/v1/tokens/{id}"
+	case strings.HasPrefix(path, "/api/v1/public/collections/"):
+		return "/api/v1/public/collections/{slug}"
+	default:
+		return "/other"
+	}
+}
+
+func (s *Server) metricsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/metrics" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		t0 := time.Now()
+		rec := &metricsResponseRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		statusClass := fmt.Sprintf("%dxx", rec.status/100)
+		metrics.Default.ObserveHTTP(normalizeMetricRoute(r.URL.Path), r.Method, statusClass, time.Since(t0))
 	})
 }

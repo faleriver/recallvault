@@ -10,6 +10,7 @@ import (
 
 	intelv1 "github.com/faleriver/recallvault/services/go-core/gen/intel/v1"
 	"github.com/faleriver/recallvault/services/go-core/internal/ingest"
+	"github.com/faleriver/recallvault/services/go-core/internal/metrics"
 	"github.com/faleriver/recallvault/services/go-core/internal/storage"
 	"github.com/jackc/pgx/v5"
 	pgvec "github.com/pgvector/pgvector-go"
@@ -45,18 +46,20 @@ type Response struct {
 	Query           string `json:"query"`
 	SearchMode      string `json:"search_mode"` // "hybrid" | "fts_degraded"
 	DegradedFTSOnly bool   `json:"degraded_fts_only"`
+	CacheHit        bool   `json:"cache_hit,omitempty"`
 	LatencyMS       int64  `json:"latency_ms"`
 	Hits            []Hit  `json:"hits"`
 }
 
-// Searcher executes parallel 3-way hybrid retrieval with per-goroutine read-only pgvector transactions
-// and non-blocking cold-model background warmup on timeout.
+// Searcher executes parallel 3-way hybrid retrieval with per-goroutine read-only pgvector transactions,
+// a bounded LRU+TTL query embedding cache, and non-blocking cold-model background warmup on timeout.
 type Searcher struct {
 	repo          *storage.Repo
 	intel         intelv1.IntelligenceServiceClient
 	encodeTimeout time.Duration
 	logger        *slog.Logger
 	warmupRunning atomic.Bool
+	embedCache    *queryEmbeddingCache
 }
 
 // NewSearcher initializes a hybrid Searcher.
@@ -77,7 +80,16 @@ func NewSearcher(
 		intel:         intel,
 		encodeTimeout: encodeTimeout,
 		logger:        logger,
+		embedCache:    newQueryEmbeddingCache(defaultQueryCacheCapacity, defaultQueryCacheTTL),
 	}
+}
+
+// QueryCacheLen returns the number of cached query embeddings for Prometheus telemetry.
+func (s *Searcher) QueryCacheLen() int {
+	if s == nil || s.embedCache == nil {
+		return 0
+	}
+	return s.embedCache.Len()
 }
 
 // Search runs FTS + 384d text_vec + 768d image_vec recall in parallel and fuses via RRF (k=60).
@@ -101,11 +113,20 @@ func (s *Searcher) Search(ctx context.Context, p QueryParams) (Response, error) 
 	var imageVec []float32
 	searchMode := ModeHybrid
 	degraded := false
+	cacheHit := false
 
 	if s.intel == nil {
 		searchMode = ModeFTSDegraded
 		degraded = true
-	} else {
+	} else if s.embedCache != nil {
+		if tv, iv, ok := s.embedCache.Get(q); ok {
+			textVec = tv
+			imageVec = iv
+			cacheHit = true
+		}
+	}
+
+	if s.intel != nil && !cacheHit {
 		encCtx, cancel := context.WithTimeout(ctx, s.encodeTimeout)
 		encResp, err := s.intel.EncodeQuery(encCtx, &intelv1.EncodeQueryRequest{
 			Query:             q,
@@ -121,6 +142,9 @@ func (s *Searcher) Search(ctx context.Context, p QueryParams) (Response, error) 
 		} else {
 			textVec = encResp.GetTextVec()
 			imageVec = encResp.GetImageVec()
+			if s.embedCache != nil {
+				s.embedCache.Put(q, textVec, imageVec)
+			}
 		}
 	}
 
@@ -142,7 +166,7 @@ func (s *Searcher) Search(ctx context.Context, p QueryParams) (Response, error) 
 	// Channel 2: 384-dim text_vec HNSW inside its OWN short read-only transaction with SET LOCAL iterative_scan
 	if len(textVec) > 0 {
 		eg.Go(func() error {
-			ids, err := s.recallVector(gCtx, "text_vec", p.UserID, textVec, p.Kind, p.LinkStatus, candidateLimit)
+			ids, err := s.recallVector(gCtx, "text_vec", p.UserID, textVec, p.Kind, p.LinkStatus, candidateLimit, -1.0)
 			if err != nil {
 				return fmt.Errorf("text_vec recall: %w", err)
 			}
@@ -152,10 +176,10 @@ func (s *Searcher) Search(ctx context.Context, p QueryParams) (Response, error) 
 	}
 
 	// Channel 3: 768-dim SigLIP 2 image_vec HNSW inside its OWN short read-only transaction with SET LOCAL iterative_scan
-	// Strictly NO high cosine threshold (SigLIP 2 matches sit at ~0.10-0.17); unified via RRF.
+	// Uses low noise-floor gate (MinImageCosineSim=0.08) + capped candidate depth + modality-normalized RRF.
 	if len(imageVec) > 0 {
 		eg.Go(func() error {
-			ids, err := s.recallVector(gCtx, "image_vec", p.UserID, imageVec, p.Kind, p.LinkStatus, candidateLimit)
+			ids, err := s.recallVector(gCtx, "image_vec", p.UserID, imageVec, p.Kind, p.LinkStatus, MaxImageCandidates, MinImageCosineSim)
 			if err != nil {
 				return fmt.Errorf("image_vec recall: %w", err)
 			}
@@ -206,11 +230,15 @@ func (s *Searcher) Search(ctx context.Context, p QueryParams) (Response, error) 
 		})
 	}
 
+	elapsed := time.Since(t0)
+	metrics.Default.ObserveSearch(searchMode, cacheHit, elapsed)
+
 	return Response{
 		Query:           q,
 		SearchMode:      searchMode,
 		DegradedFTSOnly: degraded,
-		LatencyMS:       time.Since(t0).Milliseconds(),
+		CacheHit:        cacheHit,
+		LatencyMS:       elapsed.Milliseconds(),
 		Hits:            hits,
 	}, nil
 }
@@ -257,6 +285,7 @@ func (s *Searcher) recallVector(
 	kind string,
 	linkStatus string,
 	limit int,
+	minCosineSim float64,
 ) ([]string, error) {
 	if column != "text_vec" && column != "image_vec" {
 		return nil, fmt.Errorf("invalid vector column %q", column)
@@ -274,7 +303,7 @@ func (s *Searcher) recallVector(
 	}
 
 	querySQL := fmt.Sprintf(`
-		SELECT e.item_id::text
+		SELECT e.item_id::text, 1.0 - (e.%s <=> $4) AS cos_sim
 		FROM item_embeddings e
 		JOIN items i ON i.id = e.item_id
 		WHERE e.user_id = $1
@@ -283,7 +312,7 @@ func (s *Searcher) recallVector(
 		  AND ($3 = '' OR i.link_status = $3)
 		ORDER BY e.%s <=> $4
 		LIMIT $5
-	`, column, column)
+	`, column, column, column)
 
 	rows, err := tx.Query(ctx, querySQL, userID, kind, linkStatus, pgvec.NewVector(vec), limit)
 	if err != nil {
@@ -294,8 +323,12 @@ func (s *Searcher) recallVector(
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var sim float64
+		if err := rows.Scan(&id, &sim); err != nil {
 			return nil, err
+		}
+		if minCosineSim > -1.0 && sim < minCosineSim {
+			continue
 		}
 		ids = append(ids, id)
 	}

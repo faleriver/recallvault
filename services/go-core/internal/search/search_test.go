@@ -36,6 +36,75 @@ func TestFuseRRF(t *testing.T) {
 	}
 }
 
+func TestFuseRRFModalityNormalizedPreventsPresenceBias(t *testing.T) {
+	t.Parallel()
+
+	// Pure-text query scenario: text-only note "Note1" ranks #1 in text_vec (no image_vec).
+	// Unrelated screenshot "ShotNoise" ranks #25 in text_vec and #1 in image_vec (sparse modality).
+	textRank := make([]string, 25)
+	textRank[0] = "Note1"
+	for i := 1; i < 24; i++ {
+		textRank[i] = "Other" + string(rune('A'+i))
+	}
+	textRank[24] = "ShotNoise"
+
+	// Modality-normalized RRF MUST keep #1 text note above unrelated #25 screenshot.
+	fused := FuseRRF(nil, textRank, []string{"ShotNoise"}, DefaultRRFWeights, DefaultRRFK)
+	if fused[0].ItemID != "Note1" {
+		t.Fatalf("modality-normalized RRF allowed sparse-modality hijack: got #1=%s (score=%.5f) vs Note1", fused[0].ItemID, fused[0].Score)
+	}
+
+	// Contrast: naive additive RRF DOES exhibit sparse-modality presence bias.
+	naive := FuseNaiveAdditiveRRF(nil, textRank, []string{"ShotNoise"}, RRFWeights{FTS: 1.2, Text: 1.0, Image: 0.9}, DefaultRRFK)
+	if naive[0].ItemID != "ShotNoise" {
+		t.Fatalf("expected naive baseline to demonstrate presence bias, got #1=%s", naive[0].ItemID)
+	}
+
+	// Multimodal agreement scenario: screenshot ranks #2 in text_vec AND #1 in image_vec -> wins #1.
+	agreed := FuseRRF(nil, []string{"Note1", "ShotMatch"}, []string{"ShotMatch"}, DefaultRRFWeights, DefaultRRFK)
+	if agreed[0].ItemID != "ShotMatch" {
+		t.Fatalf("expected multimodal agreement ShotMatch to rank #1, got %+v", agreed)
+	}
+}
+
+func TestQueryEmbeddingCacheLRUTTLAndIsolation(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	c := newQueryEmbeddingCache(2, 5*time.Minute)
+	c.now = func() time.Time { return now }
+
+	tv := []float32{0.1, 0.2}
+	iv := []float32{0.3, 0.4}
+	c.Put("  PostgreSQL Timeout ", tv, iv)
+	// Mutate caller slice to verify copy isolation
+	tv[0] = 9.9
+
+	gotT, gotI, ok := c.Get("postgresql timeout")
+	if !ok || gotT[0] != 0.1 || gotI[1] != 0.4 {
+		t.Fatalf("expected isolated cache hit, got ok=%v tv=%v iv=%v", ok, gotT, gotI)
+	}
+
+	c.Put("q2", []float32{2}, nil)
+	// Touch q1 so q2 becomes LRU, then insert q3 -> q2 must be evicted
+	if _, _, ok := c.Get("postgresql timeout"); !ok {
+		t.Fatal("expected q1 hit")
+	}
+	c.Put("q3", []float32{3}, nil)
+	if _, _, ok := c.Get("q2"); ok {
+		t.Fatal("expected LRU entry q2 to be evicted")
+	}
+	if c.Len() != 2 {
+		t.Fatalf("expected capacity 2, got %d", c.Len())
+	}
+
+	// Advance past TTL -> entries expire lazily
+	now = now.Add(6 * time.Minute)
+	if _, _, ok := c.Get("q3"); ok {
+		t.Fatal("expected expired entry q3 to miss")
+	}
+}
+
 type slowWarmupIntelMock struct {
 	intelv1.IntelligenceServiceClient
 	delay            time.Duration

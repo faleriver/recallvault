@@ -32,6 +32,7 @@ interface VirtualMasonryProps {
   onLoadMore: () => void;
   onPreviewItem: (index: number) => void;
   onCopySuccess: (msg: string) => void;
+  onBlobTicketExpired?: () => void;
 }
 
 const GAP = 16;
@@ -133,6 +134,7 @@ export function VirtualMasonry({
   onLoadMore,
   onPreviewItem,
   onCopySuccess,
+  onBlobTicketExpired,
 }: VirtualMasonryProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -239,6 +241,7 @@ export function VirtualMasonry({
                     selected={isSelected}
                     onPreview={() => onPreviewItem(vItem.index)}
                     onCopySuccess={onCopySuccess}
+                    onImageError={onBlobTicketExpired}
                   />
                 ) : (
                   <FragmentCard
@@ -247,6 +250,7 @@ export function VirtualMasonry({
                     selected={isSelected}
                     onPreview={() => onPreviewItem(vItem.index)}
                     onCopySuccess={onCopySuccess}
+                    onImageError={onBlobTicketExpired}
                   />
                 )}
               </div>
@@ -369,12 +373,14 @@ function FragmentCard({
   selected,
   onPreview,
   onCopySuccess,
+  onImageError,
 }: {
   item: ItemSummary;
   uniformGrid: boolean;
   selected: boolean;
   onPreview: () => void;
   onCopySuccess: (msg: string) => void;
+  onImageError?: () => void;
 }) {
   const hostname = extractHostname(item.original_url);
   const isScreenshot = Boolean(item.thumb_url);
@@ -433,6 +439,7 @@ function FragmentCard({
             src={item.thumb_url}
             alt={item.title}
             loading="lazy"
+            onError={() => onImageError?.()}
             className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.03]"
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
@@ -549,11 +556,13 @@ function ListRowCard({
   selected,
   onPreview,
   onCopySuccess,
+  onImageError,
 }: {
   item: ItemSummary;
   selected: boolean;
   onPreview: () => void;
   onCopySuccess: (msg: string) => void;
+  onImageError?: () => void;
 }) {
   const hostname = extractHostname(item.original_url);
   const snippet = (item.summary_snippet || item.ocr_text_preview || "").trim();
@@ -589,6 +598,7 @@ function ListRowCard({
           src={item.thumb_url}
           alt=""
           loading="lazy"
+          onError={() => onImageError?.()}
           className="h-12 w-16 shrink-0 rounded-lg border border-stone-200/80 object-cover dark:border-white/[0.08]"
         />
       ) : (

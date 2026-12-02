@@ -147,6 +147,7 @@ export function VaultWorkspace({
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bookmarksInputRef = useRef<HTMLInputElement>(null);
+  const lastTicketRefreshRef = useRef<number>(0);
 
   const [items, setItems] = useState<ItemSummary[]>(initialItems);
   const [activityItems, setActivityItems] = useState<ItemSummary[]>(initialItems);
@@ -270,6 +271,14 @@ export function VaultWorkspace({
     if (!nextCursor || loadingMore) return;
     void fetchFeed(filter, nextCursor, true);
   }, [fetchFeed, filter, nextCursor, loadingMore]);
+
+  // Silently renews 15m blob:read short tickets if a tab stays open past expiry (30s cooldown).
+  const handleBlobTicketExpired = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTicketRefreshRef.current < 30_000) return;
+    lastTicketRefreshRef.current = now;
+    void fetchFeed(filter, null, false);
+  }, [fetchFeed, filter]);
 
   // Direct-to-Go SSE real-time stream (NEVER proxied through Next.js!)
   useEffect(() => {
@@ -1066,6 +1075,7 @@ export function VaultWorkspace({
           onLoadMore={handleLoadMore}
           onPreviewItem={(idx) => setPreviewIndex(idx)}
           onCopySuccess={showToast}
+          onBlobTicketExpired={handleBlobTicketExpired}
         />
       </main>
 

@@ -5,8 +5,11 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLocalBlobStoreStreamingAndPathTraversalProtection(t *testing.T) {
@@ -75,5 +78,32 @@ func TestLocalBlobStoreStreamingAndPathTraversalProtection(t *testing.T) {
 		if _, err := store.ResolvePath(evilKey); !errors.Is(err, ErrInvalidBlobKey) {
 			t.Fatalf("ResolvePath(%q) expected ErrInvalidBlobKey, got %v", evilKey, err)
 		}
+	}
+
+	// Orphan .tmp GC deletes stale upload-* / derived-* files while preserving active recent ones
+	stalePath := filepath.Join(store.tmpDir, "upload-crashed-123")
+	freshPath := filepath.Join(store.tmpDir, "upload-active-456")
+	if err := os.WriteFile(stalePath, []byte("orphan"), 0o600); err != nil {
+		t.Fatalf("write stale tmp: %v", err)
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(stalePath, oldTime, oldTime); err != nil {
+		t.Fatalf("chtimes stale tmp: %v", err)
+	}
+	if err := os.WriteFile(freshPath, []byte("in-flight"), 0o600); err != nil {
+		t.Fatalf("write fresh tmp: %v", err)
+	}
+	removed, err := store.CleanupOrphanTmp(15 * time.Minute)
+	if err != nil {
+		t.Fatalf("CleanupOrphanTmp error: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("expected 1 stale tmp file removed, got %d", removed)
+	}
+	if _, statErr := os.Stat(stalePath); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected stale tmp file deleted, stat err=%v", statErr)
+	}
+	if _, statErr := os.Stat(freshPath); statErr != nil {
+		t.Fatalf("expected active tmp file preserved, stat err=%v", statErr)
 	}
 }

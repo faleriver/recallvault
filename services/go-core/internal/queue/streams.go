@@ -69,6 +69,19 @@ func (q *StreamsQueue) EnsureGroups(ctx context.Context) error {
 	return nil
 }
 
+// StreamLengths returns current XLEN for realtime, bulk, and DLQ streams for Prometheus telemetry.
+func (q *StreamsQueue) StreamLengths(ctx context.Context) (realtimeLen, bulkLen, dlqLen int64) {
+	if q == nil || q.rdb == nil {
+		return 0, 0, 0
+	}
+	pipe := q.rdb.Pipeline()
+	rtCmd := pipe.XLen(ctx, StreamRealtime)
+	bkCmd := pipe.XLen(ctx, StreamBulk)
+	dlqCmd := pipe.XLen(ctx, StreamDLQ)
+	_, _ = pipe.Exec(ctx)
+	return rtCmd.Val(), bkCmd.Val(), dlqCmd.Val()
+}
+
 // Enqueue publishes an ingestion job onto either the realtime or bulk stream,
 // propagating W3C traceparent/tracestate fields when OpenTelemetry tracing is active.
 func (q *StreamsQueue) Enqueue(ctx context.Context, priority int16, itemID, userID string) (string, error) {

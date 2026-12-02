@@ -175,3 +175,14 @@ func (h *Hub) SubscriberCount(userID string) int {
 	defer h.mu.RUnlock()
 	return len(h.clients[userID])
 }
+
+// ActiveClients returns total active SSE subscribers across all users for Prometheus metrics.
+func (h *Hub) ActiveClients() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	total := 0
+	for _, subs := range h.clients {
+		total += len(subs)
+	}
+	return total
+}

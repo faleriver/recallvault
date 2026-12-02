@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var (
@@ -222,6 +223,40 @@ func (s *LocalBlobStore) Delete(key string) error {
 		return nil
 	}
 	return err
+}
+
+// CleanupOrphanTmp removes stale temp files left behind inside `.tmp/` if the server was SIGKILLed
+// mid-upload or mid-thumbnail write. Only files older than maxAge are removed so active uploads are untouched.
+func (s *LocalBlobStore) CleanupOrphanTmp(maxAge time.Duration) (int, error) {
+	entries, err := os.ReadDir(s.tmpDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read blob tmp dir: %w", err)
+	}
+	cutoff := time.Now().Add(-maxAge)
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "upload-") && !strings.HasPrefix(name, "derived-") {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			continue
+		}
+		if maxAge > 0 && info.ModTime().After(cutoff) {
+			continue
+		}
+		if rmErr := os.Remove(filepath.Join(s.tmpDir, name)); rmErr == nil {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 type limitedHeaderWriter struct {
