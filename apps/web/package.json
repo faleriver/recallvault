@@ -23,7 +23,7 @@
     "openapi-fetch": "^0.13.8",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "shiki": "^3.4.0"
+    "shiki": "^4.6.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
