@@ -61,7 +61,7 @@ jobs:
           CGO_ENABLED=1 go test -race -coverprofile=coverage.out -v ./...
           go tool cover -func=coverage.out | tail -n 1
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v9
         with:
           working-directory: services/go-core
           version: latest
