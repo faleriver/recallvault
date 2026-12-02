@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-recall-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/go-core/go.mod
+      - name: Cross-compile static CGO_ENABLED=0 recall-agent binaries
+        working-directory: services/go-core
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/recall-agent-linux-amd64 ./cmd/recall-agent
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/recall-agent-darwin-arm64 ./cmd/recall-agent
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/recall-agent-windows-amd64.exe ./cmd/recall-agent
+          (cd dist && sha256sum recall-agent-* > SHA256SUMS.txt)
+          ls -lh dist/
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            services/go-core/dist/recall-agent-linux-amd64
+            services/go-core/dist/recall-agent-darwin-arm64
+            services/go-core/dist/recall-agent-windows-amd64.exe
+            services/go-core/dist/SHA256SUMS.txt

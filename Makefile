@@ -71,7 +71,7 @@ gen-openapi:
 	cd apps/web && pnpm gen:api
 
 check-web:
-	cd apps/web && pnpm typecheck && pnpm lint && pnpm build
+	cd apps/web && pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm check:leaks
 
 test-ext:
 	node --test apps/extension/tests/*.test.mjs

@@ -17,27 +17,58 @@ jobs:
 
   go-core:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: recall
+          POSTGRES_PASSWORD: recall_ci_pass
+          POSTGRES_DB: recall
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U recall -d recall"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="valkey-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
     defaults:
       run:
         working-directory: services/go-core
+    env:
+      TEST_DATABASE_URL: postgres://recall:recall_ci_pass@127.0.0.1:5432/recall?sslmode=disable
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/go-core/go.mod
-      - name: Verify pure-Go CGO_ENABLED=0 build
+      - name: Verify pure-Go CGO_ENABLED=0 static builds
         run: |
           CGO_ENABLED=0 go build ./cmd/server
           CGO_ENABLED=0 go build ./cmd/recall-agent
-      - name: Run unit tests (no-cgo + race)
+      - name: Run full unit + live Postgres/Valkey integration tests (no-cgo + race + coverage)
         run: |
           CGO_ENABLED=0 go test ./...
-          CGO_ENABLED=1 go test -race -v ./...
+          CGO_ENABLED=1 go test -race -coverprofile=coverage.out -v ./...
+          go tool cover -func=coverage.out | tail -n 1
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7
         with:
           working-directory: services/go-core
           version: latest
+      - name: Vulnerability scan (govulncheck)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
 
   py-intel:
     runs-on: ubuntu-latest
@@ -72,7 +103,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
+      - run: pnpm test
       - run: pnpm build
+      - name: Enforce 0-byte Shiki/OTel/Secret client bundle gate
+        run: pnpm check:leaks
 
   extension:
     runs-on: ubuntu-latest
