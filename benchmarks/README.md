@@ -117,3 +117,32 @@ Full details and methodology are in [benchmarks/onnx/README.md](./onnx/README.md
 ```bash
 cd services/py-intel && uv run python ../../benchmarks/onnx/spike_models.py
 ```
+
+---
+
+## 5. Offline IR Retrieval Quality & Ablation Study (`benchmarks/eval/`)
+
+Evaluates exact production bilingual FTS (`ingest.BuildTSQuery`), 384-dim `multilingual-e5-small`, 768-dim `SigLIP 2`, and Modality-Normalized RRF (`search.FuseRRF`, `k=60`) across **40 curated bilingual queries** (4 categories × 10 queries) over the 85-item production corpus. Full per-category breakdown and `k`-sensitivity table in [benchmarks/eval/README.md](./eval/README.md) and [results.json](./eval/results.json).
+
+| Retrieval Strategy | Hit@1 | Recall@5 | Recall@10 | MRR@10 | nDCG@10 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `fts_only` (PostgreSQL GIN CJK Bigram) | `0.250` | `0.225` | `0.225` | `0.250` | `0.231` |
+| `siglip2_visual_only` (768d SigLIP 2) | `0.175` | `0.325` | `0.369` | `0.254` | `0.262` |
+| `e5_text_only` (384d E5-Small) | `0.550` | `0.819` | `0.865` | `0.687` | `0.726` |
+| `fts_plus_e5` (No Visual Channel) | `0.575` | `0.819` | `0.865` | `0.700` | `0.739` |
+| Naive 3-Way Additive RRF (*exposed sparse-modality bias*) | `0.575` | `0.538` | `0.617` | `0.597` | `0.576` |
+| **`hybrid_rrf_all` (Production Modality-Normalized RRF, `k=60`)** | **`0.650`** | **`0.792`** | **`0.856`** | **`0.745`** | **`0.765`** |
+
+- **Query Embedding LRU+TTL Cache (`services/go-core/internal/search/query_cache.go`)**: Live repeat `Cmd+K` hybrid query latency dropped from **`56 ms`** (cache miss, live ONNX encode) to **`2 ms`** (`cache_hit: true`, 28× speedup).
+
+---
+
+## 6. `pgvector` HNSW Scale-Out Benchmark: 10k → 100k Vectors (`benchmarks/scale/`)
+
+Isolated schema benchmark inside the actual **2C4G `384 MiB` PostgreSQL 16 (`pgvector 0.8.7`)** container (`shared_buffers=128MB`, `maintenance_work_mem=64MB`, 10% tenant filter selectivity, `SET LOCAL hnsw.iterative_scan = 'relaxed_order'`). Full details in [benchmarks/scale/README.md](./scale/README.md) and [results.json](./scale/results.json).
+
+| Vectors (384d) | HNSW Index (`m=16, ef=64`) | Build Time | Unfiltered P95 | **Filtered (10% tenant) P50 / P95 / P99** | **Filtered Recall@10** |
+| ---: | ---: | ---: | ---: | :---: | :---: |
+| **10,000** | `19.5 MiB` | `0.67 s` | `0.64 ms` | **`0.64` / `0.96` / `1.17 ms`** | **`96.5%`** |
+| **50,000** | `97.7 MiB` | `12.82 s` | `3.13 ms` | **`4.10` / `7.81` / `11.11 ms`** | **`90.5%`** |
+| **100,000** | `195.3 MiB` | `87.46 s` | `1.96 ms` | **`53.03` / `62.05` / `63.83 ms`** | **`86.5%`** |

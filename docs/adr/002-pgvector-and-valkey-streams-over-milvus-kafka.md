@@ -33,8 +33,8 @@ Standard HNSW post-filtering suffers recall starvation when selective predicates
 
 - **Denormalized `user_id` + Partial HNSW Indexes**: `item_embeddings` stores `user_id`, `text_vec VECTOR(384)`, and `image_vec VECTOR(768)` with separate partial HNSW indexes (`WHERE text_vec IS NOT NULL`, `WHERE image_vec IS NOT NULL`).
 - **Dedicated Short Read-Only Transaction per Vector Channel**: In Go's parallel 3-way `errgroup` recall, each vector goroutine opens its own `pgx.ReadOnly` transaction and executes `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` (supported in `pgvector >= 0.8.0`) before `ORDER BY e.<col> <=> $4 LIMIT 50`. Using per-goroutine `SET LOCAL` guarantees transaction-scoped isolation across pooled connections.
-- **Strict Reciprocal Rank Fusion (`k = 60`), Zero Cosine Cutoffs**: SigLIP 2 is trained with a sigmoid contrastive loss rather than softmax InfoNCE; strong cross-modal matches sit at **`0.10–0.17` cosine similarity** (whereas E5-Small matches sit at `0.80–0.88`). Applying a naive `> 0.3` or `> 0.5` cosine cutoff wipes out all visual matches. Instead, we fuse top-50 candidate rankings from FTS, `text_vec`, and `image_vec` strictly by rank (`FuseRRF(k=60)`).
-- **Cold-Model Graceful Degradation**: Interactive `Cmd+K` enforces a `380 ms` deadline on `py-intel.EncodeQuery`. On timeout (e.g., after 10-minute idle model unload), Go immediately returns `search_mode: "fts_degraded"` while spawning **at most one** detached background warmup goroutine (`atomic.Bool` CAS), preventing repeated 380 ms client cancellations from starving model load.
+- **Modality-Normalized Reciprocal Rank Fusion (`k = 60`)**: SigLIP 2 is trained with a sigmoid contrastive loss rather than softmax InfoNCE; strong cross-modal matches sit at **`0.10–0.17` cosine similarity** (whereas E5-Small matches sit at `0.80–0.88`). Furthermore, our 40-query offline IR ablation (`benchmarks/eval/`) uncovered a classic **sparse-modality presence bias** in naive 3-way additive RRF: because only screenshots carry `image_vec` while notes/webpages have `image_vec IS NULL`, unconditionally adding a third RRF channel (`w_img = 0.9`) gave unrelated screenshots a free `+0.0148` bonus that outranked `#1` text notes (crashing Chinese paraphrase `nDCG@10` from `0.771` to `0.167`). Combining semantic channels via **Modality-Normalized RRF** (`rrf_fts + max(rrf_text, rrf_img) + 0.15 * min(rrf_text, rrf_img)`) with a low noise-floor gate (`MinImageCosineSim = 0.08`, top-10 visual candidates) eliminates presence bias while retaining multimodal agreement boosts.
+- **Query Embedding LRU+TTL Cache & Cold-Model Graceful Degradation**: Interactive `Cmd+K` caches normalized query vectors in a bounded concurrency-safe LRU+TTL cache (`256` entries, `5m` TTL, cutting repeat searches from `56 ms` to `2 ms`) and enforces a `380 ms` deadline on `py-intel.EncodeQuery`. On timeout (e.g., after 10-minute idle model unload), Go immediately returns `search_mode: "fts_degraded"` while spawning **at most one** detached background warmup goroutine (`atomic.Bool` CAS), preventing repeated 380 ms client cancellations from starving model load.
 
 ### 3. Valkey Streams Dual-Priority Queues Over Kafka
 
@@ -57,6 +57,16 @@ All metrics measured directly in this repository (`benchmarks/onnx/spike_baselin
   - **`14.94 QPS`**, **`0.00%` error rate**, **`100.0%` `mode=hybrid`** (`526/526`, zero FTS degradation once warm).
   - End-to-end HTTP latency: **P50 `200.09 ms`**, **P95 `226.42 ms`**, **P99 `239.11 ms`** (Go server P50 `195 ms`, P95 `221 ms`, P99 `233.75 ms`; single-request warm EN search `66–68 ms`, ZH search `168 ms`).
   - Cold-start resilience verified live: first request after 10-minute idle unload returned `search_mode: "fts_degraded"` in `391 ms` while detached background warmup completed in `~4.1 s`.
+- **Offline IR Retrieval Quality & Ablation (`benchmarks/eval/results.json`, 40 bilingual queries / 85 items)**:
+  - `fts_only`: `Hit@1 = 0.250`, `MRR@10 = 0.250`, `nDCG@10 = 0.231`.
+  - `e5_text_only`: `Hit@1 = 0.550`, `MRR@10 = 0.687`, `nDCG@10 = 0.726`.
+  - `fts_plus_e5`: `Hit@1 = 0.575`, `MRR@10 = 0.700`, `nDCG@10 = 0.739`.
+  - Naive 3-way additive RRF (pre-fix): `nDCG@10 = 0.576` (`semantic_paraphrase_zh` crashed to `0.167`).
+  - **Production Modality-Normalized RRF (`k = 60`)**: **`Hit@1 = 0.650`**, **`Recall@10 = 0.856`**, **`MRR@10 = 0.745`**, **`nDCG@10 = 0.765`** (`exact_code_error` `nDCG@10 = 0.992`, `visual_and_multimodal` `nDCG@10 = 0.943`, `semantic_paraphrase_zh` `0.712`); `k = 60` beat both `k = 20` (`0.761`) and `k = 100` (`0.725`).
+- **`pgvector` 10k → 100k Scale-Out Benchmark (`benchmarks/scale/results.json`, 384d, 10% tenant selectivity, 2C4G `384 MiB` PG cap)**:
+  - **10k vectors**: HNSW `19.5 MiB`, build `0.67 s`, filtered P50/P95/P99 **`0.64 / 0.96 / 1.17 ms`**, Recall@10 **`96.5%`**.
+  - **50k vectors**: HNSW `97.7 MiB` (> `maintenance_work_mem=64MB`), build `12.82 s`, filtered P50/P95/P99 **`4.10 / 7.81 / 11.11 ms`**, Recall@10 **`90.5%`**.
+  - **100k vectors**: HNSW `195.3 MiB` (> `shared_buffers=128MB`), build `87.46 s`, filtered P50/P95/P99 **`53.03 / 62.05 / 63.83 ms`** (unfiltered P95 `1.96 ms`), Recall@10 **`86.5%`**.
 - **Resource Footprint** (`deploy/docker-compose.yml`):
   - `pgvector/pgvector:pg16` idle RAM: **`30.67 MiB`** (`153.1 MiB` compressed pull); `valkey:8-alpine` idle RAM: **`5.57 MiB`** (`16.6 MiB` compressed pull).
   - Concurrent `XAUTOCLAIM` recovery, DLQ routing, and atomic Lua rate-limit enforcement verified under `CGO_ENABLED=1 go test -race` and live `k6` burst testing.

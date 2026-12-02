@@ -1,0 +1,53 @@
+{
+  "timestamp": "2026-12-02T04:22:05Z",
+  "dimensions": 384,
+  "hnsw_params": "m=16, ef_construction=64, vector_cosine_ops",
+  "scan_mode": "SET LOCAL hnsw.iterative_scan = 'relaxed_order'",
+  "tiers": [
+    {
+      "vectors": 10000,
+      "tenants": 10,
+      "filter_selectivity_pct": 10,
+      "copy_load_sec": 0.09,
+      "hnsw_build_sec": 0.67,
+      "table_size_mib": 16,
+      "hnsw_index_size_mib": 19.54,
+      "filtered_p50_ms": 0.64,
+      "filtered_p95_ms": 0.96,
+      "filtered_p99_ms": 1.17,
+      "unfiltered_p50_ms": 0.33,
+      "unfiltered_p95_ms": 0.64,
+      "recall_at_10_filtered": 0.965
+    },
+    {
+      "vectors": 50000,
+      "tenants": 10,
+      "filter_selectivity_pct": 10,
+      "copy_load_sec": 0.39,
+      "hnsw_build_sec": 12.82,
+      "table_size_mib": 78.5,
+      "hnsw_index_size_mib": 97.66,
+      "filtered_p50_ms": 4.1,
+      "filtered_p95_ms": 7.81,
+      "filtered_p99_ms": 11.11,
+      "unfiltered_p50_ms": 1.5,
+      "unfiltered_p95_ms": 3.13,
+      "recall_at_10_filtered": 0.905
+    },
+    {
+      "vectors": 100000,
+      "tenants": 10,
+      "filter_selectivity_pct": 10,
+      "copy_load_sec": 1.39,
+      "hnsw_build_sec": 87.46,
+      "table_size_mib": 156.5,
+      "hnsw_index_size_mib": 195.32,
+      "filtered_p50_ms": 53.03,
+      "filtered_p95_ms": 62.05,
+      "filtered_p99_ms": 63.83,
+      "unfiltered_p50_ms": 1.57,
+      "unfiltered_p95_ms": 1.96,
+      "recall_at_10_filtered": 0.865
+    }
+  ]
+}

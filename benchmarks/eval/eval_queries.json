@@ -1,0 +1,331 @@
+[
+  {
+    "id": "code-01",
+    "category": "exact_code_error",
+    "query": "ECONNREFUSED 5432",
+    "relevant_title_prefixes": [
+      "PostgreSQL ECONNREFUSED 5432 数据库连接超时截图"
+    ]
+  },
+  {
+    "id": "code-02",
+    "category": "exact_code_error",
+    "query": "ConvInteger vision_model_int8.onnx",
+    "relevant_title_prefixes": [
+      "ONNX Runtime CPU ConvInteger Error / 量化算子避坑截图"
+    ]
+  },
+  {
+    "id": "code-03",
+    "category": "exact_code_error",
+    "query": "hnsw.iterative_scan relaxed_order",
+    "relevant_title_prefixes": [
+      "pgvector 0.8 HNSW Filtered Iterative Scan Query Plan",
+      "pgvector 0.8 Iterative Index Scans Deep Dive / 过滤向量检索原理解析"
+    ]
+  },
+  {
+    "id": "code-04",
+    "category": "exact_code_error",
+    "query": "169.254.169.254 DialContext",
+    "relevant_title_prefixes": [
+      "SSRF Guard Blocked Cloud Metadata 169.254.169.254",
+      "Go singleflight + SSRF-Safe DialContext 防重绑定实战笔记"
+    ]
+  },
+  {
+    "id": "code-05",
+    "category": "exact_code_error",
+    "query": "XAUTOCLAIM cg:workers PEL",
+    "relevant_title_prefixes": [
+      "Valkey Streams XAUTOCLAIM Pending Recovery / 队列自愈监控",
+      "Valkey Streams Consumer Groups & XAUTOCLAIM Crash Recovery"
+    ]
+  },
+  {
+    "id": "code-06",
+    "category": "exact_code_error",
+    "query": "session.disable_prepacking=1",
+    "relevant_title_prefixes": [
+      "ONNX Runtime `session.disable_prepacking=1` 内存优化实录"
+    ]
+  },
+  {
+    "id": "code-07",
+    "category": "exact_code_error",
+    "query": "flush_interval -1 reverse_proxy",
+    "relevant_title_prefixes": [
+      "Caddy 2 Reverse Proxy SSE Flush Interval Tuning"
+    ]
+  },
+  {
+    "id": "code-08",
+    "category": "exact_code_error",
+    "query": "Argon2id m=65536 ConstantTimeCompare",
+    "relevant_title_prefixes": [
+      "Argon2id 密码哈希参数选型（OWASP 推荐）"
+    ]
+  },
+  {
+    "id": "code-09",
+    "category": "exact_code_error",
+    "query": "X-Content-Type-Options nosniff sandbox",
+    "relevant_title_prefixes": [
+      "HTTP Security Headers for User-Uploaded Attachments"
+    ]
+  },
+  {
+    "id": "code-10",
+    "category": "exact_code_error",
+    "query": "sync.Pool RGBA ThumbnailPool",
+    "relevant_title_prefixes": [
+      "Go pprof Heap Profile — sync.Pool 缩略图优化前后对比"
+    ]
+  },
+  {
+    "id": "zh-01",
+    "category": "semantic_paraphrase_zh",
+    "query": "原网址打不开失效后的本地历史网页归档备份",
+    "relevant_title_prefixes": [
+      "[Archived 404]"
+    ]
+  },
+  {
+    "id": "zh-02",
+    "category": "semantic_paraphrase_zh",
+    "query": "为什么推理模型卸载之后进程占用的物理内存依然降不下来",
+    "relevant_title_prefixes": [
+      "Python ONNX Subprocess Idle Unload vs glibc malloc Arena Retention",
+      "SentencePiece vs HF tokenizers JSON — 559MB RAM Drop"
+    ]
+  },
+  {
+    "id": "zh-03",
+    "category": "semantic_paraphrase_zh",
+    "query": "防止恶意外部链接探测云服务器内网地址窃取凭据",
+    "relevant_title_prefixes": [
+      "SSRF Guard Blocked Cloud Metadata 169.254.169.254",
+      "Go singleflight + SSRF-Safe DialContext 防重绑定实战笔记"
+    ]
+  },
+  {
+    "id": "zh-04",
+    "category": "semantic_paraphrase_zh",
+    "query": "浏览器消费消息太慢时推送服务如何避免内存堆积拖垮后端",
+    "relevant_title_prefixes": [
+      "SSE 慢客户端剔除（Slow-Client Eviction）设计"
+    ]
+  },
+  {
+    "id": "zh-05",
+    "category": "semantic_paraphrase_zh",
+    "query": "用户登录口令应该如何安全加盐散列抵抗暴力破解",
+    "relevant_title_prefixes": [
+      "Argon2id 密码哈希参数选型（OWASP 推荐）"
+    ]
+  },
+  {
+    "id": "zh-06",
+    "category": "semantic_paraphrase_zh",
+    "query": "批量上传大量历史照片如何先算指纹实现零流量秒传跳过重复",
+    "relevant_title_prefixes": [
+      "Web Worker 离线计算 SHA-256 秒传去重流水线"
+    ]
+  },
+  {
+    "id": "zh-07",
+    "category": "semantic_paraphrase_zh",
+    "query": "容器多阶段构建里修改文件权限为什么会让镜像体积翻倍膨胀",
+    "relevant_title_prefixes": [
+      "Docker OverlayFS 避坑：`chown -R` 导致镜像翻倍",
+      "Docker Image Slimming — py-intel 1.64GB to 198MiB Pull"
+    ]
+  },
+  {
+    "id": "zh-08",
+    "category": "semantic_paraphrase_zh",
+    "query": "不需要提前指定分类数量并且能够自动过滤噪点的无监督算法",
+    "relevant_title_prefixes": [
+      "HDBSCAN Density-Based Clustering in scikit-learn",
+      "HDBSCAN Unsupervised Auto-Clustering Summary"
+    ]
+  },
+  {
+    "id": "zh-09",
+    "category": "semantic_paraphrase_zh",
+    "query": "不安装额外分词扩展让关系数据库支持中英文混合全文检索",
+    "relevant_title_prefixes": [
+      "PostgreSQL 中文全文检索零插件方案：CJK Bigram 预分词"
+    ]
+  },
+  {
+    "id": "zh-10",
+    "category": "semantic_paraphrase_zh",
+    "query": "大量并发同时解码高分辨率图片如何限流避免内存溢出",
+    "relevant_title_prefixes": [
+      "Go 并发模式：有界协程池防止图片解码 OOM"
+    ]
+  },
+  {
+    "id": "xling-01",
+    "category": "cross_lingual",
+    "query": "bounded goroutine semaphore pool to prevent image decoding OOM",
+    "relevant_title_prefixes": [
+      "Go 并发模式：有界协程池防止图片解码 OOM"
+    ]
+  },
+  {
+    "id": "xling-02",
+    "category": "cross_lingual",
+    "query": "eliminate cumulative layout shift in virtualized masonry image feed",
+    "relevant_title_prefixes": [
+      "TanStack Virtual 60fps 虚拟滚动瀑布流实战"
+    ]
+  },
+  {
+    "id": "xling-03",
+    "category": "cross_lingual",
+    "query": "two-level hash directory sharding to block path traversal attacks",
+    "relevant_title_prefixes": [
+      "Content-Addressed Storage (`ab/cd/<sha256>`) Anti-Traversal"
+    ]
+  },
+  {
+    "id": "xling-04",
+    "category": "cross_lingual",
+    "query": "revocable personal access token stored only as SHA-256 digest",
+    "relevant_title_prefixes": [
+      "个人访问令牌 PAT (`rv_pat_`) 安全设计清单"
+    ]
+  },
+  {
+    "id": "xling-05",
+    "category": "cross_lingual",
+    "query": "increase gRPC maximum message size and resize analysis image to 1600px",
+    "relevant_title_prefixes": [
+      "gRPC MaxRecvMsgSize 调优与 1600px 分析图预处理"
+    ]
+  },
+  {
+    "id": "xling-06",
+    "category": "cross_lingual",
+    "query": "为什么跨模态图文检索的余弦相似度偏低且严禁设置高绝对阈值",
+    "relevant_title_prefixes": [
+      "SigLIP 2 Cross-Modal Cosine Calibration Warning",
+      "Reciprocal Rank Fusion (RRF) for Hybrid Bilingual Search"
+    ]
+  },
+  {
+    "id": "xling-07",
+    "category": "cross_lingual",
+    "query": "多语言文本向量模型在检索和入库时为什么必须加不同前缀",
+    "relevant_title_prefixes": [
+      "[Archived 404] Vanished Thread: Why E5 Multilingual Needs Query Prefixes"
+    ]
+  },
+  {
+    "id": "xling-08",
+    "category": "cross_lingual",
+    "query": "浏览器插件如何最小化权限在不申请全局主机权限下抓取登录后网页",
+    "relevant_title_prefixes": [
+      "[Archived 404] Deprecated Doc: Chrome Manifest V3 ActiveTab DOM Snapshot"
+    ]
+  },
+  {
+    "id": "xling-09",
+    "category": "cross_lingual",
+    "query": "如何在前端接口层避免大文件上传造成内存飙升",
+    "relevant_title_prefixes": [
+      "[Archived 404] Removed Post: Avoiding Next.js BFF Memory Spikes on Large Uploads",
+      "Caddy Control/Data Plane Split Architecture Diagram"
+    ]
+  },
+  {
+    "id": "xling-10",
+    "category": "cross_lingual",
+    "query": "从单一接口契约自动生成前端类型定义防止前后端字段漂移",
+    "relevant_title_prefixes": [
+      "OpenAPI 3.1 to TypeScript Codegen with openapi-typescript"
+    ]
+  },
+  {
+    "id": "vis-01",
+    "category": "visual_and_multimodal",
+    "query": "dark terminal error screenshot database connection refused",
+    "relevant_title_prefixes": [
+      "PostgreSQL ECONNREFUSED 5432 数据库连接超时截图"
+    ]
+  },
+  {
+    "id": "vis-02",
+    "category": "visual_and_multimodal",
+    "query": "screenshot of ONNX runtime operator crash on CPU",
+    "relevant_title_prefixes": [
+      "ONNX Runtime CPU ConvInteger Error / 量化算子避坑截图"
+    ]
+  },
+  {
+    "id": "vis-03",
+    "category": "visual_and_multimodal",
+    "query": "heap allocation benchmark comparison screenshot after sync pool",
+    "relevant_title_prefixes": [
+      "Go pprof Heap Profile — sync.Pool 缩略图优化前后对比"
+    ]
+  },
+  {
+    "id": "vis-04",
+    "category": "visual_and_multimodal",
+    "query": "architecture diagram splitting control plane and data plane at edge proxy",
+    "relevant_title_prefixes": [
+      "Caddy Control/Data Plane Split Architecture Diagram"
+    ]
+  },
+  {
+    "id": "vis-05",
+    "category": "visual_and_multimodal",
+    "query": "security warning terminal log blocking cloud metadata IP",
+    "relevant_title_prefixes": [
+      "SSRF Guard Blocked Cloud Metadata 169.254.169.254"
+    ]
+  },
+  {
+    "id": "vis-06",
+    "category": "visual_and_multimodal",
+    "query": "load test throughput summary screenshot with requests per second",
+    "relevant_title_prefixes": [
+      "k6 Load Test Summary — 1,640 req/s Ingest Gateway"
+    ]
+  },
+  {
+    "id": "vis-07",
+    "category": "visual_and_multimodal",
+    "query": "frontend bundle size audit screenshot showing zero kilobytes client highlighter",
+    "relevant_title_prefixes": [
+      "Next.js RSC Bundle Audit — 0 KB Shiki Client JS"
+    ]
+  },
+  {
+    "id": "vis-08",
+    "category": "visual_and_multimodal",
+    "query": "tokenizer memory drop comparison screenshot 559MB down to 83MB",
+    "relevant_title_prefixes": [
+      "SentencePiece vs HF tokenizers JSON — 559MB RAM Drop"
+    ]
+  },
+  {
+    "id": "vis-09",
+    "category": "visual_and_multimodal",
+    "query": "HTTP 429 burst upload rate limit warning screenshot",
+    "relevant_title_prefixes": [
+      "HTTP 429 Rate Limit Lua Script Fired on Burst Upload"
+    ]
+  },
+  {
+    "id": "vis-10",
+    "category": "visual_and_multimodal",
+    "query": "vector query execution plan screenshot showing 6.42 ms index scan",
+    "relevant_title_prefixes": [
+      "pgvector 0.8 HNSW Filtered Iterative Scan Query Plan"
+    ]
+  }
+]
