@@ -32,7 +32,7 @@
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.4",
     "eslint": "^9.26.0",
-    "eslint-config-next": "^15.3.2",
+    "eslint-config-next": "^16.4.6",
     "openapi-typescript": "^7.7.0",
     "tailwindcss": "^4.1.6",
     "typescript": "^5.8.3",
